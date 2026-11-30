@@ -27,7 +27,7 @@ SwisTrack 4.3 adds a tracking-by-detection stack based on current best practice 
 | **Object Detection (Deep Learning, ONNX)** (`ObjectDetectionDNN`) | Runs a YOLO-family detector (YOLOv5/v7/v8/11, YOLOX) exported to ONNX with OpenCV's dnn module, for scenes where background subtraction does not work (moving camera, clutter, changing background). Detection confidences feed the tracker's two-stage association. See [Examples/DeepLearning](Examples/DeepLearning). |
 | **Output Tracks CSV** (`OutputTracksCSV`) | One CSV file per run (`frame,id,x,y,vx,vy`). |
 
-On the `Examples/leurre` video (10 fish, 900 frames), the classic pipeline with `NearestNeighborTracking` produces 49 track fragments. `leurre.modern.swistrack` (blob splitting + multi-object tracking with a known number of objects) tracks all 10 fish in 99.9% of the frames with exactly 10 identities.
+On the `Examples/leurre` video (10 cockroaches, 900 frames), the classic pipeline with `NearestNeighborTracking` produces 49 track fragments. `leurre.modern.swistrack` (blob splitting + multi-object tracking with a known number of objects) tracks all 10 cockroaches in 99.9% of the frames with exactly 10 identities.
 
 ### Benchmark
 
@@ -118,7 +118,7 @@ The legacy Makefiles (`make`, `make osxbundle`) and the Visual Studio solution i
 
 ## Example
 
-`Examples/leurre` contains a recorded video of fish with a ready-made tracking pipeline:
+`Examples/leurre` contains a recorded video of cockroaches with a ready-made tracking pipeline:
 
 ```sh
 cd Examples/leurre
