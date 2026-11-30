@@ -6,7 +6,7 @@ SwisTrack is a tool for tracking robots, humans, animals and objects using a cam
 
 ## History
 
-SwisTrack was developed at EPFL (Distributed Intelligent Systems and Algorithms Laboratory) from 2006 and hosted on [SourceForge](https://sourceforge.net/projects/swistrack/) until 2016. The full SVN history is preserved in this repository. In 2022, Thomas Lochmatter ported it to OpenCV 4 in [d28b/swistrack](https://github.com/d28b/swistrack), which this repository is forked from. This fork adds a CMake build and continuous integration for Linux, macOS and Windows.
+SwisTrack was originally developed by Nikolaus Correll at EPFL in 2004 and adapted by Thomas Lochmatter in 2006. It was hosted on [SourceForge](https://sourceforge.net/projects/swistrack/) until 2016. The full SVN history is preserved in this repository. In 2022, Thomas Lochmatter ported it to OpenCV 4 in [d28b/swistrack](https://github.com/d28b/swistrack), which this repository is forked from. This fork adds a CMake build and continuous integration for Linux, macOS and Windows.
 
 ## Documentation
 
