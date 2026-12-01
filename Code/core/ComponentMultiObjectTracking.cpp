@@ -54,12 +54,16 @@ void THISCLASS::OnReloadConfiguration() {
 	p.maxTracks = GetConfigurationInt(wxT("MaxNumberOfTracks"), p.maxTracks);
 	p.fixedNumberOfObjects = GetConfigurationBool(wxT("FixedNumberOfObjects"), p.fixedNumberOfObjects);
 	p.reidentificationDistance = GetConfigurationDouble(wxT("ReidentificationDistance"), p.reidentificationDistance);
+	p.sizeWeight = GetConfigurationDouble(wxT("SizeWeight"), p.sizeWeight);
+	p.sizeNoise = GetConfigurationDouble(wxT("SizeNoise"), p.sizeNoise);
+	p.sizeProcessNoise = GetConfigurationDouble(wxT("SizeProcessNoise"), p.sizeProcessNoise);
 
 	if (p.maxDistance <= 0) AddError(wxT("The max. distance must be positive."));
 	if (p.measurementNoise <= 0) AddError(wxT("The measurement noise must be positive."));
 	if (p.processNoise < 0) AddError(wxT("The process noise must not be negative."));
 	if (p.fixedNumberOfObjects && p.maxTracks <= 0) AddWarning(wxT("Set the max. number of tracks to the number of objects when using a fixed number of objects."));
 	if (p.lowScoreThreshold > p.highScoreThreshold) AddWarning(wxT("The low score threshold is above the high score threshold."));
+	if (p.sizeNoise <= 0) AddError(wxT("The size measurement noise must be positive."));
 
 	mTracker.SetParameters(p);
 	mMaxNumberOfPoints = (unsigned int)std::max(1, GetConfigurationInt(wxT("MaxNumberOfPoints"), 100));
@@ -78,7 +82,7 @@ void THISCLASS::OnStep() {
 	std::vector<MultiObjectTracker::Detection> detections;
 	detections.reserve(particles->size());
 	for (auto & particle : *particles)
-		detections.push_back(MultiObjectTracker::Detection(particle.mCenter, particle.mScore, particle.mID));
+		detections.push_back(MultiObjectTracker::Detection(particle.mCenter, particle.mScore, particle.mID, particle.mArea > 0 ? (float)std::sqrt(particle.mArea) : 0.0f));
 	std::vector<int> ids = mTracker.Update(frameNumber, detections);
 
 	// Label the particles with their track ID

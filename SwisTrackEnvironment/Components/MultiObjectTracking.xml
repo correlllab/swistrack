@@ -130,6 +130,33 @@
 			<onchange>reload</onchange>
 		</parameter>
 
+		<title>Apparent size (relative height, single top-down camera)</title>
+		<label>An object closer to a camera above the arena looks larger, and individuals differ in size. With a positive weight, the tracker filters each object's apparent size (square root of the blob area) and prefers associations with a consistent size. This separates objects that cross at different heights, and helps re-identification. 0 disables it.</label>
+		<parameter type="double">
+			<name>SizeWeight</name>
+			<label>Size weight</label>
+			<min>0</min>
+			<max>10</max>
+			<default>0</default>
+			<onchange>reload</onchange>
+		</parameter>
+		<parameter type="double">
+			<name>SizeNoise</name>
+			<label>Size measurement noise (relative)</label>
+			<min>0.01</min>
+			<max>2</max>
+			<default>0.15</default>
+			<onchange>reload</onchange>
+		</parameter>
+		<parameter type="double">
+			<name>SizeProcessNoise</name>
+			<label>Size change per frame (relative)</label>
+			<min>0</min>
+			<max>1</max>
+			<default>0.01</default>
+			<onchange>reload</onchange>
+		</parameter>
+
 		<title>Detection scores</title>
 		<label>Detectors that report a confidence (e.g. deep learning) use these thresholds. Blob detectors always report 1.</label>
 		<parameter type="double">
