@@ -21,6 +21,9 @@ SwisTrack 4.3 adds a tracking-by-detection stack based on current best practice 
 |---|---|
 | **Multi-Object Tracking** (`MultiObjectTracking`) | Kalman filter (constant velocity) per object, optimal (Hungarian) association with Mahalanobis gating, [ByteTrack](https://arxiv.org/abs/2110.06864)-style two-stage association that uses low-confidence detections to bridge partial occlusions, and [OC-SORT](https://arxiv.org/abs/2203.14360)'s direction-consistency cost, recovery from the last observation and filter re-update after occlusions. Tracks go through a tentative → confirmed → lost life cycle. |
 | — *known number of objects* | For experiments with a fixed group size (e.g. 10 fish): set *Max. number of tracks* and enable *Known number of objects*. Only IDs 0…N−1 are used. A new track becomes an identity only once it is confirmed, and then inherits the identity of the nearest lost animal, so noise cannot steal identities. |
+| — *apparent size (relative height)* | For a single top-down camera: with a positive *Size weight*, each track filters its apparent size. Animals closer to the camera look larger and individuals differ in size, so size-inconsistent associations and re-identifications are avoided, and the tracker estimates a relative height. |
+| — *identity recovery* | When animals touch or cross, motion alone can swap their identities, and every swap lasts until the end of the video. With *Recover identities from appearance*, each identity learns the appearance of its animal (size, length, width, intensity) while it is alone, and after an encounter the identities are swapped back if the appearance clearly fits better. See [Identity recovery](#identity-recovery). |
+| **Multi-camera 3D tracking** (`swistrack-3d`) | Triangulates the detections of two or more calibrated cameras and tracks the animals in 3D. See [3D tracking](#3d-tracking). |
 | **Blob Detection (split touching objects)** (`BlobDetectionSplitting`) | Learns the area and shape of a single object, and splits blobs of touching animals into individual detections with a shape-constrained Gaussian mixture (correctly separates animals lying side by side, where k-means fails). |
 | **Adaptive Background Model** (`BackgroundModel`) | MOG2 / KNN background subtraction: no background image needed, adapts to lighting, removes shadows, optional freeze after N frames. |
 | **Marker Detection** (`MarkerDetection`) | AprilTag (36h11, 25h9, 16h5, 36h10) and ArUco markers: ID, position and orientation per marker. Marker IDs become track IDs directly, so robots never swap identities. See [Examples/Markers](Examples/Markers). |
@@ -52,6 +55,47 @@ On the `Examples/leurre` video (10 cockroaches, 900 frames), the classic pipelin
 | | + splitting + known number | 0.956 | 0.978 | 0.899 | 0.0 |
 
 See [benchmark/README.md](benchmark/README.md) for the metric definitions and options.
+
+### 3D tracking
+
+Animals that swim or fly cross each other at different heights. Seen from above, they merge into one blob and their identities are easily swapped. SwisTrack has two ways to use the third dimension:
+
+- **One top-down camera:** set the *Size weight* of `MultiObjectTracking` (0.5 is a good start). The apparent size of an animal grows when it comes closer to the camera, and individuals differ in size; the tracker uses both to keep identities apart.
+- **Two or more cameras** (e.g. top and front view of a tank): run one SwisTrack pipeline per camera that ends with *Output Particles To File*, calibrate each camera, and combine them with `swistrack-3d`:
+
+  ```sh
+  swistrack-3d --camera top.json top/testing/particles.csv --camera front.json front/testing/particles.csv \
+               --objects 5 --volume 0 0 0 29 29 15 --max-ray-gap 2 --measurement-noise 2 --max-distance 5 --out tracks3d.csv
+  ```
+
+  A calibration file (JSON or YAML) contains the camera matrix `K`, the lens `distortion`, the `imageScale` of the tracked video relative to the calibration images, and either the pose (`rvec`, `tvec`) or at least 4 `references` (`{"world": [X, Y, Z], "image": [x, y]}`, e.g. the corners of the tank). `swistrack-3d` matches the detections across cameras: tracks first claim the detections near their predicted position in every view (this resolves pairings that are geometrically ambiguous), a track that is hidden in one view is updated from the other, and the remaining detections are paired by the distance between their viewing rays. The output is `frame,id,x,y,z,vx,vy,vz` in world units. `swistrack-eval` scores 3D tracks if the files have a `z` column.
+
+### Identity recovery
+
+Enable *Recover identities from appearance* in `MultiObjectTracking` to correct identity swaps during live tracking. It needs particles with an appearance, which `BlobDetectionSplitting` provides (size and shape, and intensity statistics if it follows a background subtraction). An encounter is decided 120 frames after the animals separated (*Frames after an encounter used to decide*), so a swapped identity is output for up to that long before it is corrected.
+
+To correct the tracks file afterwards, from the end of each encounter, run the pipeline without identity recovery and with *Output Particles To File* after `MultiObjectTracking` (it writes the track IDs and the appearance of each particle), then:
+
+```sh
+swistrack-reid testing/particles.csv testing/tracks.csv --out tracks_reid.csv
+```
+
+### Real videos: 3D-ZeF zebrafish
+
+The [3D-ZeF](https://motchallenge.net/data/3D-ZeF20/) benchmark (Pedersen et al., CVPR 2020) has top and front videos of 2 to 5 zebrafish (60 fps) with manually annotated identities. Identity accuracy (IDF1) of SwisTrack, the original [idTracker](https://github.com/idTracker/idTracker) (Pérez-Escudero et al., Nature Methods 2014) and [idtracker.ai](https://idtracker.ai) 6.0 on the training sequences, scored in the top view (half resolution, 40 px match threshold, about half a fish length), with comparable segmentation for all trackers:
+
+| Sequence | Fish | SwisTrack top view | + size cue | + identity recovery | Two cameras (3D) | idTracker (2014) | idtracker.ai |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ZebraFish-01 | 2 | 0.761 | **0.777** | **0.777** | – | – | – |
+| ZebraFish-02 | 5 | 0.654 | 0.756 | **0.825** | 0.633 | 0.623 | 0.428 |
+| ZebraFish-03 | 2 | 0.986 | 0.986 | 0.986 | **1.000** | 0.853 | 0.974 |
+| ZebraFish-04 | 5 | 0.678 | 0.812 | 0.988 | 0.897 | 0.915 | **0.992** |
+
+*+ identity recovery* is the top view with the size cue, corrected with `swistrack-reid`. During live tracking, where swaps are corrected 120 frames after the encounter, it reaches 0.810 on ZebraFish-02 and 0.924 on ZebraFish-04. Without the size cue, identity recovery improves the top view to 0.810 (ZebraFish-02) and 0.799 (ZebraFish-04).
+
+Only the top view of ZebraFish-01 was downloaded, and the other trackers were not run on it. Both idTrackers identify each animal by its appearance, learned from the whole video, so they work offline only. On an Apple M4 Pro, SwisTrack runs at about 200 frames per second on ZebraFish-03 (1800 frames); idTracker needs 30 to 45 s per sequence; idtracker.ai, which trains neural networks on each video, needs 35 minutes for ZebraFish-03, 41 minutes for ZebraFish-02 (900 frames) and 67 minutes for ZebraFish-04 (910 frames). idTracker was run under GNU Octave instead of MATLAB, and reports a point near the head that varies more than the blob centers of the other trackers; this costs it some matches at 40 px (at 60 px: 0.93 on ZebraFish-03 and 0.96 on ZebraFish-04).
+
+The top-view settings were tuned on ZebraFish-02, the 3D settings on ZebraFish-04, and the identity recovery settings on all four sequences, so these sequences are not independent test data; with four short sequences, a few crossings decide each score. ZebraFish-02 is hard for all methods: the fish cluster at the front glass, where their reflections appear in both views. The scripts are in [benchmark/3dzef](benchmark/3dzef).
 
 A typical pipeline:
 
