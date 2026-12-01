@@ -258,6 +258,26 @@ int main() {
 		Check(n, "IDF1", r.idf1, 2.0 * 3 / 9);
 	}
 
+	// Bounding boxes: IoU 0.5 (half the box) is a match at a minimum IoU of 0.5, IoU 1/3 (shifted by half) is not.
+	// HOTA: similarity 0.5 passes alpha = 0.05 ... 0.50 (10 of 19 thresholds) with DetA = AssA = 1.
+	{
+		Detection g{0, 1, 0, 0}, h{0, 2, 0, 0};
+		g.w = g.h = 10;
+		h.w = 10;
+		h.h = 5;
+		Result r = TrackingMetrics::EvaluateBoxes({g}, {h}, 0.5);
+		const char * n = "boxes";
+		Check(n, "matches (IoU 0.5)", r.matches, 1);
+		Check(n, "MOTP (mean IoU)", r.motp, 0.5, 1e-12);
+		Check(n, "IDF1", r.idf1, 1);
+		Check(n, "HOTA", r.hota, 10.0 / 19, 1e-9);
+		h.x = 5;
+		h.h = 10;
+		r = TrackingMetrics::EvaluateBoxes({g}, {h}, 0.5);
+		Check(n, "matches (IoU 1/3)", r.matches, 0);
+		Check(n, "IDF1 (IoU 1/3)", r.idf1, 0);
+	}
+
 	// Empty hypothesis
 	{
 		std::vector<Detection> gt = {At(0, 1, 0), At(1, 1, 0)};

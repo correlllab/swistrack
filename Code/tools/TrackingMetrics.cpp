@@ -21,9 +21,9 @@ const double NaN = std::numeric_limits<double>::quiet_NaN();
 // Detections of one frame, as indices into the (contiguous) ID space.
 struct FrameData {
 	std::vector<int> gt;		// ground truth ID index
-	std::vector<double> gtX, gtY, gtZ;
+	std::vector<double> gtX, gtY, gtZ, gtW, gtH;
 	std::vector<int> hyp;		// hypothesis ID index
-	std::vector<double> hypX, hypY, hypZ;
+	std::vector<double> hypX, hypY, hypZ, hypW, hypH;
 };
 
 std::vector<std::string> SplitCSVLine(const std::string & line) {
@@ -40,7 +40,7 @@ std::vector<std::string> SplitCSVLine(const std::string & line) {
 
 } // namespace
 
-bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, std::string & error) {
+bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, std::string & error, bool requireBoxes) {
 	detections.clear();
 	std::ifstream file(filename);
 	if (! file.is_open()) {
@@ -54,15 +54,16 @@ bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, 
 		return false;
 	}
 	auto header = SplitCSVLine(line);
-	int columns[5] = {-1, -1, -1, -1, -1};
-	const char * names[5] = {"frame", "id", "x", "y", "z"};	// z is optional
+	int columns[7] = {-1, -1, -1, -1, -1, -1, -1};
+	const char * names[7] = {"frame", "id", "x", "y", "z", "w", "h"};	// z, w and h are optional
 	for (int c = 0; c < (int) header.size(); c++) {
 		std::string name = header[c];
 		std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return (char) std::tolower(ch); });
-		for (int k = 0; k < 5; k++)
+		for (int k = 0; k < 7; k++)
 			if (name == names[k] && columns[k] < 0) columns[k] = c;
 	}
-	for (int k = 0; k < 4; k++) {
+	for (int k = 0; k < (requireBoxes ? 7 : 4); k++) {
+		if (k == 4) continue;
 		if (columns[k] < 0) {
 			error = filename + ": missing column '" + names[k] + "' in the header";
 			return false;
@@ -82,9 +83,11 @@ bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, 
 			d.id = std::stoi(fields[columns[1]]);
 			d.x = std::stod(fields[columns[2]]);
 			d.y = std::stod(fields[columns[3]]);
-			if (columns[4] >= 0) {
-				if (columns[4] >= (int) fields.size()) throw std::invalid_argument("missing field");
-				d.z = std::stod(fields[columns[4]]);
+			double * optional[3] = {&d.z, &d.w, &d.h};
+			for (int k = 4; k < 7; k++) {
+				if (columns[k] < 0) continue;
+				if (columns[k] >= (int) fields.size()) throw std::invalid_argument("missing field");
+				*optional[k - 4] = std::stod(fields[columns[k]]);
 			}
 			detections.push_back(d);
 		} catch (const std::exception &) {
@@ -103,7 +106,9 @@ std::string CheckDuplicates(const std::vector<Detection> & detections) {
 	return std::string();
 }
 
-Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<Detection> & hypothesis, double threshold) {
+namespace {
+
+Result EvaluateAny(const std::vector<Detection> & groundTruth, const std::vector<Detection> & hypothesis, double threshold, bool boxes) {
 	Result r;
 
 	// Contiguous ID indices
@@ -126,6 +131,8 @@ Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<De
 		f.gtX.push_back(d.x);
 		f.gtY.push_back(d.y);
 		f.gtZ.push_back(d.z);
+		f.gtW.push_back(d.w);
+		f.gtH.push_back(d.h);
 	}
 	for (auto & d : hypothesis) {
 		auto & f = frames[d.frame];
@@ -133,11 +140,19 @@ Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<De
 		f.hypX.push_back(d.x);
 		f.hypY.push_back(d.y);
 		f.hypZ.push_back(d.z);
+		f.hypW.push_back(d.w);
+		f.hypH.push_back(d.h);
 	}
 	r.frames = (int) frames.size();
 
-	auto distance = [](const FrameData & f, int i, int j) {
-		return std::hypot(f.gtX[i] - f.hypX[j], f.gtY[i] - f.hypY[j], f.gtZ[i] - f.hypZ[j]);
+	// Points: Euclidean distance; boxes: 1 - IoU
+	auto distance = [boxes](const FrameData & f, int i, int j) {
+		if (! boxes) return std::hypot(f.gtX[i] - f.hypX[j], f.gtY[i] - f.hypY[j], f.gtZ[i] - f.hypZ[j]);
+		double w = std::min(f.gtX[i] + f.gtW[i], f.hypX[j] + f.hypW[j]) - std::max(f.gtX[i], f.hypX[j]);
+		double h = std::min(f.gtY[i] + f.gtH[i], f.hypY[j] + f.hypH[j]) - std::max(f.gtY[i], f.hypY[j]);
+		double intersection = std::max(0.0, w) * std::max(0.0, h);
+		double area = f.gtW[i] * f.gtH[i] + f.hypW[j] * f.hypH[j] - intersection;
+		return area > 0 ? 1.0 - intersection / area : 1.0;
 	};
 
 	// ---------------------------------------------------------------- CLEAR MOT
@@ -221,6 +236,7 @@ Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<De
 
 	r.mota = r.gtDetections > 0 ? 1.0 - (double) (r.fn + r.fp + r.idsw) / (double) r.gtDetections : NaN;
 	r.motp = r.matches > 0 ? distanceSum / (double) r.matches : NaN;
+	if (boxes) r.motp = 1.0 - r.motp;	// mean IoU
 
 	// ---------------------------------------------------------------- Identity metrics (IDF1)
 	{
@@ -265,8 +281,8 @@ Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<De
 		std::vector<double> alphas(A);
 		for (int a = 0; a < A; a++) alphas[a] = 0.05 + a * 0.05;	// = numpy.arange(0.05, 0.99, 0.05)
 
-		auto similarity = [threshold, &distance](const FrameData & f, int i, int j) {
-			return std::max(0.0, 1.0 - distance(f, i, j) / threshold);
+		auto similarity = [threshold, boxes, &distance](const FrameData & f, int i, int j) {
+			return std::max(0.0, 1.0 - distance(f, i, j) / (boxes ? 1.0 : threshold));	// boxes: IoU
 		};
 
 		// Global alignment score between all ground truth and hypothesis IDs
@@ -374,6 +390,16 @@ Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<De
 	}
 
 	return r;
+}
+
+} // namespace
+
+Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<Detection> & hypothesis, double threshold) {
+	return EvaluateAny(groundTruth, hypothesis, threshold, false);
+}
+
+Result EvaluateBoxes(const std::vector<Detection> & groundTruth, const std::vector<Detection> & hypothesis, double minIoU) {
+	return EvaluateAny(groundTruth, hypothesis, 1.0 - minIoU, true);
 }
 
 }

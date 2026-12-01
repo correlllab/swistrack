@@ -1,8 +1,9 @@
 // swistrack-eval: scores a tracking result (hypothesis) against ground truth with CLEAR MOT, IDF1 and HOTA.
 //
-//   swistrack-eval groundtruth.csv hypothesis.csv [--threshold PIXELS] [--json]
+//   swistrack-eval groundtruth.csv hypothesis.csv [--threshold PIXELS | --iou MIN] [--json]
 //
-// Both files are CSV with a header line containing the columns frame, id, x, y (other columns are ignored).
+// Both files are CSV with a header line containing the columns frame, id, x, y (other columns are ignored), and w, h
+// for bounding boxes (--iou; x, y is then the top-left corner).
 // See TrackingMetrics.h for the metric definitions.
 
 #include "TrackingMetrics.h"
@@ -17,8 +18,10 @@ namespace {
 
 void Usage() {
 	std::cerr <<
-		"Usage: swistrack-eval GROUNDTRUTH.csv HYPOTHESIS.csv [--threshold PIXELS] [--json]\n"
+		"Usage: swistrack-eval GROUNDTRUTH.csv HYPOTHESIS.csv [--threshold PIXELS | --iou MIN] [--json]\n"
 		"  --threshold PIXELS  match distance (default: 10). HOTA similarity = max(0, 1 - d / PIXELS).\n"
+		"  --iou MIN           compare bounding boxes (columns x, y = top-left corner, w, h): boxes match if their\n"
+		"                      IoU >= MIN (usually 0.5); HOTA similarity = IoU, as in TrackEval\n"
 		"  --json              print a single JSON line instead of the table\n";
 }
 
@@ -40,12 +43,18 @@ std::string JSONNumber(double v) {
 
 int main(int argc, char ** argv) {
 	std::string gtFile, hypFile;
-	double threshold = 10;
+	double threshold = 10, minIoU = 0;
 	bool json = false;
 	for (int i = 1; i < argc; i++) {
 		std::string arg = argv[i];
 		if (arg == "--threshold" && i + 1 < argc) {
 			threshold = std::atof(argv[++i]);
+		} else if (arg == "--iou" && i + 1 < argc) {
+			minIoU = std::atof(argv[++i]);
+			if (! (minIoU > 0 && minIoU <= 1)) {
+				std::cerr << "--iou must be in (0, 1]\n";
+				return 2;
+			}
 		} else if (arg == "--json") {
 			json = true;
 		} else if (arg == "--help" || arg == "-h") {
@@ -71,7 +80,8 @@ int main(int argc, char ** argv) {
 
 	std::vector<TrackingMetrics::Detection> gt, hyp;
 	std::string error;
-	if (! TrackingMetrics::ReadCSV(gtFile, gt, error) || ! TrackingMetrics::ReadCSV(hypFile, hyp, error)) {
+	const bool boxes = minIoU > 0;
+	if (! TrackingMetrics::ReadCSV(gtFile, gt, error, boxes) || ! TrackingMetrics::ReadCSV(hypFile, hyp, error, boxes)) {
 		std::cerr << "swistrack-eval: " << error << "\n";
 		return 1;
 	}
@@ -86,11 +96,12 @@ int main(int argc, char ** argv) {
 		return 1;
 	}
 
-	auto r = TrackingMetrics::Evaluate(gt, hyp, threshold);
+	auto r = boxes ? TrackingMetrics::EvaluateBoxes(gt, hyp, minIoU) : TrackingMetrics::Evaluate(gt, hyp, threshold);
+	if (boxes) threshold = minIoU;
 
 	if (json) {
 		std::cout << "{"
-		          << "\"threshold\":" << JSONNumber(threshold)
+		          << (boxes ? "\"iou\":" : "\"threshold\":") << JSONNumber(threshold)
 		          << ",\"frames\":" << r.frames
 		          << ",\"gt_ids\":" << r.gtIDs << ",\"hyp_ids\":" << r.hypIDs
 		          << ",\"gt_detections\":" << r.gtDetections << ",\"hyp_detections\":" << r.hypDetections
@@ -111,10 +122,10 @@ int main(int argc, char ** argv) {
 	std::cout
 		<< "Ground truth: " << gtFile << " (" << r.gtIDs << " ids, " << r.gtDetections << " detections)\n"
 		<< "Hypothesis:   " << hypFile << " (" << r.hypIDs << " ids, " << r.hypDetections << " detections)\n"
-		<< "Frames: " << r.frames << ", match threshold: " << Number(threshold, 2) << " px\n\n"
+		<< "Frames: " << r.frames << (boxes ? ", minimum IoU: " + Number(threshold, 2) : ", match threshold: " + Number(threshold, 2) + " px") << "\n\n"
 		<< "CLEAR MOT\n"
 		<< "  MOTA   " << Number(r.mota) << "\n"
-		<< "  MOTP   " << Number(r.motp, 3) << " px (mean distance of matches)\n"
+		<< "  MOTP   " << Number(r.motp, 3) << (boxes ? " (mean IoU of matches)\n" : " px (mean distance of matches)\n")
 		<< "  FP     " << r.fp << "\n"
 		<< "  FN     " << r.fn << "\n"
 		<< "  IDSW   " << r.idsw << "\n"
