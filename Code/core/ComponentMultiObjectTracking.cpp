@@ -95,6 +95,8 @@ void THISCLASS::OnReloadConfiguration() {
 				AddError(wxString::FromUTF8(error.c_str()));
 			}
 		}
+		if (mClassifier.IsLoaded() && ! mClassifier.IsReliable())
+			AddWarning(wxString::Format(wxT("The identity model failed its self-check (%.0f%%): using size, shape and intensity instead."), 100 * mClassifier.GetConsistency()));
 	}
 
 	mMaxNumberOfPoints = (unsigned int)std::max(1, GetConfigurationInt(wxT("MaxNumberOfPoints"), 100));
@@ -124,7 +126,7 @@ void THISCLASS::OnStep() {
 			if (info.state == MultiObjectTracker::sTentative || info.detectionIndex < 0) continue;
 			observations.push_back(IdentityRecovery::Observation{info.id, info.position, (*particles)[info.detectionIndex].mAppearance});
 		}
-		if (mClassifier.IsLoaded()) {
+		if (mClassifier.IsLoaded() && mClassifier.IsReliable()) {
 			cv::Mat gray, input = mCore->mDataStructureInput.mImage;
 			if (! input.empty()) {
 				if (input.channels() == 3) cv::cvtColor(input, gray, cv::COLOR_BGR2GRAY);

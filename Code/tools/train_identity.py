@@ -32,6 +32,8 @@ parser.add_argument("--epochs", type=int, default=30)
 parser.add_argument("--min-segment", type=int, default=10, help="min. length of a run of frames with all animals alone (default 10)")
 parser.add_argument("--confidence", type=float, nargs=2, default=(0.5, 0.2), metavar=("MEAN", "MIN"),
                     help="min. mean and min. probability for accepting the labels of a further run (default 0.5 0.2)")
+parser.add_argument("--min-consistency", type=float, default=0.8,
+                    help="min. fraction of self-check runs in which the network names N different animals (default 0.8)")
 parser.add_argument("--rounds", type=int, default=5, help="max. number of rounds of adding further runs (default 5)")
 parser.add_argument("--max-steps", type=int, default=2000, help="max. number of training steps (batches of 64) per training (default 2000)")
 parser.add_argument("--seed", type=int, default=0)
@@ -221,19 +223,37 @@ for round_ in range(args.rounds):
     net, logp = fit(label)
 print(f"Trained on {(label >= 0).sum()} crops in {time.time() - start:.0f} s", flush=True)
 
+# Self-check without ground truth: in every run of frames with all animals alone, the N tracks are N different animals,
+# so the network should name N different identities. Runs used for training are excluded.
+checked = consistent = 0
+for segment in segments:
+    tl = covering(segment)
+    if len(tl) != N or all((label[t[2]] >= 0).all() for t in tl): continue
+    checked += 1
+    consistent += len(set(int(logp[t[2]].sum(0).argmax()) for t in tl)) == N
+consistency = consistent / checked if checked else 0.0
+reliable = checked > 0 and consistency >= args.min_consistency
+print(f"Self-check: the network names {N} different animals in {consistent} of {checked} runs with all animals alone that it was not trained on", flush=True)
+if not reliable:
+    print(f"WARNING: the network cannot tell the animals apart reliably (needs {args.min_consistency:.0%}, or more runs with all animals "
+          "alone, e.g. a longer video). MultiObjectTracking will not use it, and --particles-out keeps the size, shape and intensity "
+          "appearance.", flush=True)
+
 # --- Export ---
 net = net.cpu().eval()
 torch.onnx.export(net, torch.zeros(1, 1, size[1], size[0]), args.out, input_names=["crop"], output_names=["scores"],
                   dynamic_axes={"crop": {0: "batch"}, "scores": {0: "batch"}}, opset_version=13, dynamo=False)
-json.dump({"cropWidth": size[0], "cropHeight": size[1], "animals": N, "distance": args.distance}, open(args.out + ".json", "w"), indent=1)
+json.dump({"cropWidth": size[0], "cropHeight": size[1], "animals": N, "distance": args.distance, "consistency": consistency, "checkedRuns": checked,
+           "reliable": int(reliable)},
+          open(args.out + ".json", "w"), indent=1)
 print(f"Model: {args.out} (+ {args.out}.json)")
 
 if args.particles_out:
-    appearance = {alone[i][5]: ",".join(f"{v:.4f}" for v in np.maximum(logp[i], -10)) for i in range(len(alone))}
+    appearance = {alone[i][5]: ",".join(f"{v:.4f}" for v in np.maximum(logp[i], -10)) for i in range(len(alone))} if reliable else None
     with open(args.particles_out, "w") as out:
         out.write(header_line)
         for k, r in enumerate(rows):
             r = r + [""] * (len(header) - len(r))
-            r[col("Appearance")] = appearance.get(k, "")
+            if appearance is not None: r[col("Appearance")] = appearance.get(k, "")
             out.write("\t".join(r) + "\n")
-    print(f"Particles with identity log-probabilities: {args.particles_out}")
+    print(f"Particles with {'identity log-probabilities' if reliable else 'the original appearance'}: {args.particles_out}")

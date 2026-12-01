@@ -28,6 +28,9 @@ public:
 	cv::Size GetCropSize() const { return mCropSize; }
 	//! Number of identities.
 	int GetIdentities() const { return mIdentities; }
+	//! Whether the training tool's self-check found the network reliable, and the fraction of self-check runs passed.
+	bool IsReliable() const { return mReliable; }
+	double GetConsistency() const { return mConsistency; }
 
 	//! Returns the log-probabilities of the identities for an animal at center, oriented along angle [rad] (pointing
 	//! to the right after rotation), in an 8-bit gray image. Empty if no model is loaded.
@@ -45,6 +48,8 @@ private:
 	bool mLoaded;
 	cv::Size mCropSize;
 	int mIdentities;
+	bool mReliable;
+	double mConsistency;
 };
 
 #endif

@@ -15,7 +15,7 @@ struct THISCLASS::Impl {
 #endif
 };
 
-THISCLASS::IdentityClassifier(): mImpl(new Impl()), mLoaded(false), mCropSize(0, 0), mIdentities(0) {
+THISCLASS::IdentityClassifier(): mImpl(new Impl()), mLoaded(false), mCropSize(0, 0), mIdentities(0), mReliable(false), mConsistency(0) {
 }
 
 THISCLASS::~IdentityClassifier() {
@@ -26,6 +26,8 @@ void THISCLASS::Unload() {
 	mLoaded = false;
 	mCropSize = cv::Size(0, 0);
 	mIdentities = 0;
+	mReliable = false;
+	mConsistency = 0;
 }
 
 bool THISCLASS::Load(const std::string & modelPath, std::string & error) {
@@ -43,6 +45,8 @@ bool THISCLASS::Load(const std::string & modelPath, std::string & error) {
 		}
 		mCropSize = cv::Size((int)description["cropWidth"], (int)description["cropHeight"]);
 		mIdentities = (int)description["animals"];
+		mReliable = (int)description["reliable"] != 0;
+		mConsistency = (double)description["consistency"];
 		if (mCropSize.width < 8 || mCropSize.height < 8 || mIdentities < 2) {
 			error = "Invalid model description in '" + modelPath + ".json'.";
 			return false;
