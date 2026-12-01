@@ -56,6 +56,14 @@ The [3D-ZeF](https://motchallenge.net/data/3D-ZeF20/) benchmark (Pedersen et al.
 - **Speed** (Apple M4 Pro): SwisTrack tracks about 200 frames per second, live. idTracker needs 30 to 45 s per sequence and idtracker.ai 35 to 67 minutes; both work offline only.
 - Scored in the top view at half resolution with a 40 px match threshold (half a fish length). The settings were tuned on these sequences, so they are not independent test data, and a few crossings decide each score. Details and scripts: [benchmark/3dzef](benchmark/3dzef).
 
+### Flies: the idtracker.ai benchmark
+
+The benchmark of [idtracker.ai](https://idtracker.ai) 6 (Torrents et al., eLife 2025) has 33 videos of 2 to 100 zebrafish, flies or mice with identities validated by people, scored by IDF1 with a match distance of one body length. On the clips that could be downloaded so far (the first minute or less of three fly videos), SwisTrack, with idtracker.ai's own segmentation parameters, matches idtracker.ai 5: IDF1 1.000, 1.000 and 0.998 for 10, 8 and 100 flies (idtracker.ai 0.999 on all three), at 650, 140 and 54 frames per second. These clips are short, while idtracker.ai's identities were learned from the whole ten-minute videos, and the ground truth was made by correcting idtracker.ai's output. Details and scripts: [benchmark/idtrackerai](benchmark/idtrackerai).
+
+### Animals in the wild: AnimalTrack
+
+[AnimalTrack](https://hengfan2010.github.io/projects/AnimalTrack/) (Zhang et al., IJCV 2023) has 58 outdoor videos of 10 species with moving cameras, scored with bounding boxes. With a YOLO11s detector fine-tuned on the 32 training videos (*ObjectDetectionDNN*), SwisTrack's *MultiObjectTracking* reaches HOTA 0.390 and IDF1 0.449 on the 26 test videos, against 0.368 and 0.420 for ByteTrack and 0.398 and 0.447 for BoT-SORT (Ultralytics, same detector), with about half their ID switches (1418, against 3099 and 2628). Details and scripts: [benchmark/animaltrack](benchmark/animaltrack).
+
 ### Synthetic benchmark
 
 `benchmark/run_benchmark.sh build` renders synthetic videos with exact ground truth (`swistrack-synth`), tracks them and scores the result (`swistrack-eval`). IDF1 and ID switches, mean over 3 seeds of 600 frames:
@@ -185,7 +193,7 @@ A calibration file (JSON or YAML) contains the camera matrix `K`, the lens `dist
 - **With ground truth** (hand annotations, CSV with `frame,id,x,y` and optionally `z`): `swistrack-eval groundtruth.csv testing/tracks.csv --threshold PIXELS [--json]` reports MOTA, IDF1, HOTA, ID switches, false positives and misses. Choose the threshold to be about half an animal length, and use the same point (center, head) as the annotation.
 - **Without ground truth**: check the number of tracks against the known number of animals, the fraction of frames in which every animal is tracked, track fragments, and jumps; look at the tracks overlaid on the video in the GUI together with the user.
 - Tune parameters on one clip and check them on another. Report results with the clips and settings used.
-- Examples of complete evaluations: `benchmark/run_benchmark.sh` (synthetic) and `benchmark/3dzef` (real videos, comparison with other trackers).
+- Examples of complete evaluations: `benchmark/run_benchmark.sh` (synthetic), and `benchmark/3dzef`, `benchmark/idtrackerai` and `benchmark/animaltrack` (real videos, comparison with other trackers).
 
 ### Extend SwisTrack
 
