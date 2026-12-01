@@ -108,6 +108,10 @@ void Usage() {
 		"  --process-noise Q       standard deviation of the acceleration [per frame^2] (default 0.05)\n"
 		"  --initial-velocity V    standard deviation of the velocity of a new track (default 0.5)\n"
 		"  --max-age F             frames a track may stay lost (default 30)\n"
+		"  --no-guided             match views geometrically only (by default, tracks claim the detections near\n"
+		"                          their predicted position in every view first, which resolves ambiguous pairings)\n"
+		"  --no-single-view        do not update a track that is seen in one view only (by default, it is updated\n"
+		"                          with the point on that viewing ray closest to its prediction)\n"
 		"  --points FILE           also write the triangulated points (frame, x, y, z, residual, views)\n");
 }
 
@@ -123,6 +127,7 @@ int main(int argc, char ** argv) {
 	p.processNoise = 0.05;
 	p.initialVelocityStd = 0.5;
 	double minArea = 0;
+	bool guided = true;
 
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
@@ -152,6 +157,8 @@ int main(int argc, char ** argv) {
 		else if (a == "--process-noise") { need(1); p.processNoise = std::atof(argv[++i]); }
 		else if (a == "--initial-velocity") { need(1); p.initialVelocityStd = std::atof(argv[++i]); }
 		else if (a == "--max-age") { need(1); p.maxAge = std::atoi(argv[++i]); }
+		else if (a == "--no-guided") guided = false;
+		else if (a == "--no-single-view") triangulator.mParameters.singleViewUpdates = false;
 		else if (a == "-h" || a == "--help") { Usage(); return 0; }
 		else { std::fprintf(stderr, "Unknown option %s\n\n", a.c_str()); Usage(); return 2; }
 	}
@@ -204,12 +211,24 @@ int main(int argc, char ** argv) {
 			if (it != detections[v].end())
 				for (auto & d : it->second) positions[v].push_back(d.position);
 		}
-		auto matched = triangulator.Triangulate(cameras, positions);
+		// Tracking-guided matching: confirmed tracks claim the detections near their predicted position in every view,
+		// and the resulting points carry the track ID (so they bypass the tracker's own association)
+		std::vector<cv::Point3d> predictions;
+		std::vector<int> predictionIDs;
+		if (guided) {
+			for (auto & track : tracker.GetTracks()) {
+				if (track.state == MultiObjectTracker3D::sTentative) continue;
+				predictions.push_back(cv::Point3d(track.position.x + track.velocity.x, track.position.y + track.velocity.y, track.position.z + track.velocity.z));
+				predictionIDs.push_back(track.id);
+			}
+		}
+		auto matched = triangulator.TriangulateGuided(cameras, positions, predictions, p.maxDistance);
 		triangulated += matched.size();
 
 		std::vector<MultiObjectTracker3D::Detection> input;
 		for (auto & m : matched) {
-			input.push_back(MultiObjectTracker3D::Detection(cv::Point3f((float)m.position.x, (float)m.position.y, (float)m.position.z)));
+			int id = m.prediction >= 0 ? predictionIDs[m.prediction] : -1;
+			input.push_back(MultiObjectTracker3D::Detection(cv::Point3f((float)m.position.x, (float)m.position.y, (float)m.position.z), 1.0f, id));
 			if (points.is_open()) points << frame << ',' << m.position.x << ',' << m.position.y << ',' << m.position.z << ',' << m.residual << ',' << m.Views() << '\n';
 		}
 		tracker.Update(frame, input);

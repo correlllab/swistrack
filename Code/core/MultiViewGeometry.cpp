@@ -188,39 +188,131 @@ bool MultiViewTriangulator::InVolume(const cv::Point3d & p) const {
 		p.z >= mParameters.volumeMin.z - m && p.z <= mParameters.volumeMax.z + m;
 }
 
-std::vector<MultiViewTriangulator::Point> MultiViewTriangulator::Triangulate(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections) const {
+MultiViewTriangulator::Rays MultiViewTriangulator::ComputeRays(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections) const {
 	const int views = (int)cameras.size();
-	std::vector<Point> points;
-	if (views < 2 || (int)detections.size() != views) return points;
-
-	// Viewing rays of all detections
-	std::vector<std::vector<cv::Point3d>> origins(views);
-	std::vector<std::vector<cv::Vec3d>> directions(views);
-	std::vector<std::vector<bool>> used(views);
+	Rays rays;
+	rays.origins.resize(views);
+	rays.directions.resize(views);
+	rays.used.resize(views);
 	for (int v = 0; v < views; v++) {
-		origins[v].resize(detections[v].size());
-		directions[v].resize(detections[v].size());
-		used[v].assign(detections[v].size(), false);
-		for (size_t i = 0; i < detections[v].size(); i++) cameras[v].Ray(detections[v][i], origins[v][i], directions[v][i]);
+		rays.origins[v].resize(detections[v].size());
+		rays.directions[v].resize(detections[v].size());
+		rays.used[v].assign(detections[v].size(), false);
+		for (size_t i = 0; i < detections[v].size(); i++) cameras[v].Ray(detections[v][i], rays.origins[v][i], rays.directions[v][i]);
+	}
+	return rays;
+}
+
+void MultiViewTriangulator::Refine(const Rays & rays, Point & point) const {
+	std::vector<cv::Point3d> o;
+	std::vector<cv::Vec3d> d;
+	for (int v = 0; v < (int)point.detection.size(); v++)
+		if (point.detection[v] >= 0) {
+			o.push_back(rays.origins[v][point.detection[v]]);
+			d.push_back(rays.directions[v][point.detection[v]]);
+		}
+	point.position = Intersect(o, d, point.residual);
+}
+
+static double PointRayDistance(const cv::Point3d & p, const cv::Point3d & o, const cv::Vec3d & d, double & along) {
+	cv::Vec3d w(p.x - o.x, p.y - o.y, p.z - o.z);
+	along = w.dot(d);
+	return cv::norm(w - d * along);
+}
+
+std::vector<MultiViewTriangulator::Point> MultiViewTriangulator::Triangulate(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections) const {
+	std::vector<Point> points;
+	if (cameras.size() < 2 || detections.size() != cameras.size()) return points;
+	Rays rays = ComputeRays(cameras, detections);
+	MatchRemaining(rays, points);
+	return points;
+}
+
+std::vector<MultiViewTriangulator::Point> MultiViewTriangulator::TriangulateGuided(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections,
+	const std::vector<cv::Point3d> & predictions, double maxPredictionDistance) const {
+	std::vector<Point> points;
+	const int views = (int)cameras.size();
+	if (views < 2 || (int)detections.size() != views) return points;
+	Rays rays = ComputeRays(cameras, detections);
+
+	// Each prediction claims the closest ray in each view
+	const int n = (int)predictions.size();
+	std::vector<std::vector<int>> claim(n, std::vector<int>(views, -1));
+	for (int v = 0; v < views && n > 0; v++) {
+		const int m = (int)detections[v].size();
+		if (m == 0) continue;
+		LinearAssignment::tCostMatrix cost((size_t)n * m);
+		for (int r = 0; r < n; r++)
+			for (int c = 0; c < m; c++) {
+				double along;
+				double distance = PointRayDistance(predictions[r], rays.origins[v][c], rays.directions[v][c], along);
+				cost[(size_t)r * m + c] = (along > 0 && distance <= maxPredictionDistance) ? distance : sInfinity;
+			}
+		std::vector<int> ur, uc;
+		for (auto & pair : LinearAssignment::Solve(cost, n, m, sInfinity, ur, uc)) claim[pair.first][v] = pair.second;
 	}
 
-	auto refine = [&](Point & point) {
-		std::vector<cv::Point3d> o;
-		std::vector<cv::Vec3d> d;
+	// Predictions with consistent rays in >= 2 views become points
+	std::vector<bool> done(n, false);
+	for (int r = 0; r < n; r++) {
+		Point point;
+		point.detection = claim[r];
+		point.prediction = r;
+		if (point.Views() < 2) continue;
+		Refine(rays, point);
+		// For two rays, the RMS distance to the intersection is half their gap
+		if (2 * point.residual > mParameters.maxRayGap || ! InVolume(point.position)) continue;
 		for (int v = 0; v < views; v++)
-			if (point.detection[v] >= 0) {
-				o.push_back(origins[v][point.detection[v]]);
-				d.push_back(directions[v][point.detection[v]]);
-			}
-		point.position = Intersect(o, d, point.residual);
-	};
+			if (point.detection[v] >= 0) rays.used[v][point.detection[v]] = true;
+		points.push_back(point);
+		done[r] = true;
+	}
 
+	// Predictions not triangulated (seen in one view only, or with disagreeing views): closest point on the closest ray
+	for (int r = 0; r < n && mParameters.singleViewUpdates; r++) {
+		if (done[r]) continue;
+		int bestView = -1;
+		double bestDistance = sInfinity, bestAlong = 0;
+		for (int v = 0; v < views; v++) {
+			int c = claim[r][v];
+			if (c < 0 || rays.used[v][c]) continue;
+			double along;
+			double distance = PointRayDistance(predictions[r], rays.origins[v][c], rays.directions[v][c], along);
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				bestView = v;
+				bestAlong = along;
+			}
+		}
+		if (bestView < 0) continue;
+		Point point;
+		point.detection.assign(views, -1);
+		point.detection[bestView] = claim[r][bestView];
+		point.prediction = r;
+		const cv::Point3d & o = rays.origins[bestView][claim[r][bestView]];
+		const cv::Vec3d & d = rays.directions[bestView][claim[r][bestView]];
+		point.position = o + cv::Point3d(d[0], d[1], d[2]) * bestAlong;
+		point.residual = 0;
+		rays.used[bestView][claim[r][bestView]] = true;
+		points.push_back(point);
+	}
+
+	MatchRemaining(rays, points);
+	return points;
+}
+
+void MultiViewTriangulator::MatchRemaining(Rays & rays, std::vector<Point> & points) const {
+	const int views = (int)rays.origins.size();
+	auto & origins = rays.origins;
+	auto & directions = rays.directions;
+	auto & used = rays.used;
+	auto refine = [&](Point & point) { Refine(rays, point); };
 	for (int a = 0; a < views; a++) {
 		for (int b = a + 1; b < views; b++) {
 			// Optimal pairwise assignment on the ray gap
 			std::vector<int> rows, cols;
-			for (int i = 0; i < (int)detections[a].size(); i++) if (! used[a][i]) rows.push_back(i);
-			for (int j = 0; j < (int)detections[b].size(); j++) if (! used[b][j]) cols.push_back(j);
+			for (int i = 0; i < (int)used[a].size(); i++) if (! used[a][i]) rows.push_back(i);
+			for (int j = 0; j < (int)used[b].size(); j++) if (! used[b][j]) cols.push_back(j);
 			if (rows.empty() || cols.empty()) continue;
 			LinearAssignment::tCostMatrix cost(rows.size() * cols.size());
 			for (size_t r = 0; r < rows.size(); r++) {
@@ -250,7 +342,7 @@ std::vector<MultiViewTriangulator::Point> MultiViewTriangulator::Triangulate(con
 			for (int v = 0; v < views; v++) {
 				if (v == a || v == b || first == points.size()) continue;
 				std::vector<int> candidates;
-				for (int j = 0; j < (int)detections[v].size(); j++) if (! used[v][j]) candidates.push_back(j);
+				for (int j = 0; j < (int)used[v].size(); j++) if (! used[v][j]) candidates.push_back(j);
 				if (candidates.empty()) continue;
 				const size_t n = points.size() - first;
 				LinearAssignment::tCostMatrix extend(n * candidates.size());
@@ -274,5 +366,4 @@ std::vector<MultiViewTriangulator::Point> MultiViewTriangulator::Triangulate(con
 			}
 		}
 	}
-	return points;
 }

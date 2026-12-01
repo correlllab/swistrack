@@ -62,19 +62,35 @@ public:
 		cv::Point3d volumeMin;
 		cv::Point3d volumeMax;
 		double volumeMargin;		//!< Tolerance around the volume [world units].
-		Parameters(): maxRayGap(1.0), useVolume(false), volumeMin(), volumeMax(), volumeMargin(1.0) {}
+		bool singleViewUpdates;		//!< (TriangulateGuided) A prediction seen in one view only becomes the point on that ray closest to it.
+		Parameters(): maxRayGap(1.0), useVolume(false), volumeMin(), volumeMax(), volumeMargin(1.0), singleViewUpdates(true) {}
 	};
 
 	struct Point {
 		cv::Point3d position;
 		double residual;			//!< RMS distance between the point and its rays [world units].
 		std::vector<int> detection;	//!< Per view: index of the detection, or -1.
+		int prediction = -1;		//!< (TriangulateGuided) Index of the prediction that produced this point, or -1.
 		int Views() const;
 	};
 
 	Parameters mParameters;
 
 	std::vector<Point> Triangulate(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections) const;
+
+	//! Tracking-guided triangulation.
+	/*!
+		First, each predicted position (e.g. of a track) claims, in every view, the detection whose viewing ray passes
+		closest to it (optimal assignment per view, gated by maxPredictionDistance). Predictions that claim detections
+		in at least two views whose rays agree (gap <= maxRayGap) become points with prediction set to their index.
+		With singleViewUpdates, a prediction that could not be triangulated (e.g. because the object is hidden or
+		merged with another one in the other views) becomes the point on its closest claimed viewing ray that is
+		closest to the prediction: the depth along the ray comes from the prediction, the other two coordinates from the detection.
+		The remaining detections are matched geometrically as in Triangulate() (prediction = -1).
+		This resolves ambiguous pairings (several objects on similar epipolar lines) with the temporal context.
+	*/
+	std::vector<Point> TriangulateGuided(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections,
+		const std::vector<cv::Point3d> & predictions, double maxPredictionDistance) const;
 
 	//! Least-squares intersection of rays; residual is the RMS distance of the point to the rays.
 	static cv::Point3d Intersect(const std::vector<cv::Point3d> & origins, const std::vector<cv::Vec3d> & directions, double & residual);
@@ -84,6 +100,14 @@ public:
 
 private:
 	bool InVolume(const cv::Point3d & p) const;
+	struct Rays {
+		std::vector<std::vector<cv::Point3d>> origins;
+		std::vector<std::vector<cv::Vec3d>> directions;
+		std::vector<std::vector<bool>> used;
+	};
+	Rays ComputeRays(const std::vector<CameraModel> & cameras, const std::vector<std::vector<cv::Point2f>> & detections) const;
+	void Refine(const Rays & rays, Point & point) const;
+	void MatchRemaining(Rays & rays, std::vector<Point> & points) const;
 };
 
 #endif

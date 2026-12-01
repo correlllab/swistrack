@@ -116,10 +116,49 @@ static void TestLoad() {
 	std::remove(filename);
 }
 
+// Two objects at the same x: the top camera sees (x, y), the front camera (x, z), so both pairings of the
+// detections intersect exactly (one of them is a pair of ghosts). Predictions resolve the ambiguity.
+static void TestGuidedTriangulation() {
+	std::vector<CameraModel> cameras = {
+		MakeCamera(cv::Point3d(15, 15, -40), cv::Point3d(15, 15, 0), cv::Vec3d(0, -1, 0)),
+		MakeCamera(cv::Point3d(15, 60, 7), cv::Point3d(15, 15, 7), cv::Vec3d(0, 0, -1))};
+	cv::Point3d A(15, 10, 4), B(15, 20, 11);
+	MultiViewTriangulator triangulator;
+	triangulator.mParameters.maxRayGap = 0.5;
+	for (int order = 0; order < 2; order++) {
+		std::vector<std::vector<cv::Point2f>> detections = {{cameras[0].Project(A), cameras[0].Project(B)}, {cameras[1].Project(A), cameras[1].Project(B)}};
+		if (order) std::swap(detections[1][0], detections[1][1]);
+		std::vector<cv::Point3d> predictions = {A + cv::Point3d(0.3, -0.2, 0.4), B + cv::Point3d(-0.3, 0.2, -0.4)};
+		auto points = triangulator.TriangulateGuided(cameras, detections, predictions, 3.0);
+		CHECK(points.size() == 2, "guided: %zu points", points.size());
+		for (auto & point : points) {
+			const cv::Point3d & truth = point.prediction == 0 ? A : B;
+			CHECK(point.prediction >= 0 && cv::norm(point.position - truth) < 0.05, "guided (order %d): prediction %d at (%.2f, %.2f, %.2f)", order, point.prediction, point.position.x, point.position.y, point.position.z);
+		}
+	}
+
+	// Single-view update: B is hidden in the front view; it becomes the point on its top-view ray closest to the prediction
+	std::vector<std::vector<cv::Point2f>> detections = {{cameras[0].Project(A), cameras[0].Project(B)}, {cameras[1].Project(A)}};
+	std::vector<cv::Point3d> predictions = {A, B + cv::Point3d(0, 0, 1)};
+	auto points = triangulator.TriangulateGuided(cameras, detections, predictions, 3.0);
+	CHECK(points.size() == 2, "single view: %zu points", points.size());
+	cv::Point3d C = cameras[0].Center();
+	cv::Vec3d ray(B.x - C.x, B.y - C.y, B.z - C.z);
+	ray /= cv::norm(ray);
+	for (auto & point : points) {
+		if (point.prediction != 1) continue;
+		cv::Vec3d w(point.position.x - C.x, point.position.y - C.y, point.position.z - C.z);
+		double offRay = cv::norm(w - ray * w.dot(ray));
+		CHECK(point.Views() == 1 && offRay < 0.01 && std::abs(point.position.z - 12) < 0.05,
+			"single view: (%.2f, %.2f, %.2f), %.3f off the ray of B, %d views", point.position.x, point.position.y, point.position.z, offRay, point.Views());
+	}
+}
+
 int main() {
 	TestProjectAndRay();
 	TestPoseFromReferences();
 	TestTriangulation();
+	TestGuidedTriangulation();
 	TestLoad();
 	std::printf("MultiViewGeometry: %d failures\n", sFailures);
 	return sFailures == 0 ? 0 : 1;
