@@ -7,6 +7,7 @@
 #include "DataStructureTracks.h"
 #include "MultiObjectTracker.h"
 #include "IdentityRecovery.h"
+#include "IdentityClassifier.h"
 
 //! Multi-object tracking with a Kalman filter, optimal association, ByteTrack two-stage association and OC-SORT occlusion handling.
 class ComponentMultiObjectTracking: public Component {
@@ -34,6 +35,8 @@ private:
 	bool mOutputFilteredPositions;				//!< (configuration) Whether trajectories contain filtered positions (instead of raw detections).
 	IdentityRecovery mRecovery;					//!< Restores identities swapped during encounters, from the particle appearance.
 	bool mRecoverIdentities;					//!< (configuration) Whether identity recovery is enabled.
+	IdentityClassifier mClassifier;				//!< Optional network that recognizes the animals (appearance for identity recovery).
+	wxString mClassifierPath;					//!< Path of the loaded identity model.
 
 	DataStructureTracks::tTrackMap mTracks;		//!< Confirmed tracks (published to the core).
 	DataStructureTracks::tTrackMap mTentativeTracks;	//!< Trajectories of tentative tracks (published once confirmed).

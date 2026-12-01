@@ -6,6 +6,7 @@
 #include <cmath>
 #include <set>
 #include "DisplayEditor.h"
+#include <wx/filename.h>
 
 THISCLASS::ComponentMultiObjectTracking(SwisTrackCore * stc):
 	Component(stc, wxT("MultiObjectTracking")),
@@ -75,6 +76,27 @@ void THISCLASS::OnReloadConfiguration() {
 	r.margin = GetConfigurationDouble(wxT("IdentityRecoveryMargin"), r.margin);
 	mRecovery.SetParameters(r);
 
+	// Identity model (network trained with train_identity.py), replaces the particle appearance
+	wxString modelFile = mRecoverIdentities ? GetConfigurationString(wxT("IdentityModel"), wxT("")) : wxString();
+	if (modelFile.IsEmpty()) {
+		mClassifier.Unload();
+		mClassifierPath.Clear();
+	} else {
+		wxFileName modelFileName = mCore->GetProjectFileName(modelFile);
+		if (! modelFileName.IsOk() || ! modelFileName.FileExists()) {
+			mClassifier.Unload();
+			mClassifierPath.Clear();
+			AddError(wxT("Identity model '") + modelFileName.GetFullPath() + wxT("' not found."));
+		} else if (modelFileName.GetFullPath() != mClassifierPath) {
+			std::string error;
+			mClassifierPath = modelFileName.GetFullPath();
+			if (! mClassifier.Load(mClassifierPath.ToStdString(), error)) {
+				mClassifierPath.Clear();
+				AddError(wxString::FromUTF8(error.c_str()));
+			}
+		}
+	}
+
 	mMaxNumberOfPoints = (unsigned int)std::max(1, GetConfigurationInt(wxT("MaxNumberOfPoints"), 100));
 	mOutputFilteredPositions = GetConfigurationBool(wxT("OutputFilteredPositions"), true);
 }
@@ -94,12 +116,38 @@ void THISCLASS::OnStep() {
 		detections.push_back(MultiObjectTracker::Detection(particle.mCenter, particle.mScore, particle.mID, particle.mArea > 0 ? (float)std::sqrt(particle.mArea) : 0.0f));
 	std::vector<int> ids = mTracker.Update(frameNumber, detections);
 
-	// Identity recovery: appearance of the particle associated with each confirmed track
+	// Identity recovery: appearance of the particle associated with each confirmed track, or, with an identity model,
+	// the identity log-probabilities of the animals that are alone (the only ones whose appearance is used)
 	if (mRecoverIdentities) {
 		std::vector<IdentityRecovery::Observation> observations;
 		for (auto & info : mTracker.GetTracks()) {
 			if (info.state == MultiObjectTracker::sTentative || info.detectionIndex < 0) continue;
 			observations.push_back(IdentityRecovery::Observation{info.id, info.position, (*particles)[info.detectionIndex].mAppearance});
+		}
+		if (mClassifier.IsLoaded()) {
+			cv::Mat gray, input = mCore->mDataStructureInput.mImage;
+			if (! input.empty()) {
+				if (input.channels() == 3) cv::cvtColor(input, gray, cv::COLOR_BGR2GRAY);
+				else if (input.channels() == 4) cv::cvtColor(input, gray, cv::COLOR_BGRA2GRAY);
+				else input.convertTo(gray, CV_8U);
+			}
+			const double distance = mRecovery.GetParameters().encounterDistance;
+			const auto & tracks = mTracker.GetTracks();
+			for (auto & o : observations) {
+				bool alone = ! o.appearance.empty() && ! gray.empty();
+				for (auto & other : observations)
+					if (&other != &o && cv::norm(other.position - o.position) < distance) alone = false;
+				if (! alone) {
+					o.appearance.clear();
+					continue;
+				}
+				// Orientation of the particle, pointing in the direction of motion
+				auto info = std::find_if(tracks.begin(), tracks.end(), [&](const MultiObjectTracker::TrackInfo & t) { return t.id == o.track; });
+				const Particle & particle = (*particles)[info->detectionIndex];
+				float angle = particle.mOrientation;
+				if (std::cos(angle) * info->velocity.x + std::sin(angle) * info->velocity.y < 0) angle += (float)CV_PI;
+				o.appearance = mClassifier.Classify(gray, particle.mCenter, angle);
+			}
 		}
 		mRecovery.Add(frameNumber, observations);
 	}
