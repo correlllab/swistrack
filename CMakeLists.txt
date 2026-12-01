@@ -18,7 +18,7 @@ option(SWISTRACK_BUILD_TESTS "Build the unit tests" ON)
 # OpenCV 5 moved the contour geometry functions into the geometry module.
 # Marker detection uses objdetect (OpenCV >= 4.7) or the contrib aruco module (older versions).
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs videoio highgui video
-	OPTIONAL_COMPONENTS geometry objdetect aruco dnn)
+	OPTIONAL_COMPONENTS geometry calib3d objdetect aruco dnn)
 # Marker detection (MarkerDetector.cpp): objdetect on OpenCV >= 4.7, the contrib aruco module before
 set(SWISTRACK_OPENCV_DEFINITIONS)
 if(OpenCV_objdetect_FOUND)
@@ -224,5 +224,23 @@ if(SWISTRACK_BUILD_BENCHMARK)
 				-DEVAL=$<TARGET_FILE:swistrack-eval>
 				-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/benchmark-e2e
 				-P ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/EndToEndTest.cmake)
+	endif()
+endif()
+
+# --- Multi-camera 3D tracking (swistrack-3d) ----------------------------------
+option(SWISTRACK_BUILD_3D "Build the multi-camera 3D tracking tool (swistrack-3d)" ON)
+if(SWISTRACK_BUILD_3D)
+	set(SWISTRACK_3D_SOURCES Code/core/MultiViewGeometry.cpp Code/core/MultiObjectTracker.cpp Code/core/LinearAssignment.cpp)
+	add_executable(swistrack-3d Code/tools/Track3D.cpp ${SWISTRACK_3D_SOURCES})
+	target_include_directories(swistrack-3d PRIVATE Code/core)
+	target_include_directories(swistrack-3d SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
+	target_link_libraries(swistrack-3d PRIVATE ${OpenCV_LIBS})
+	install(TARGETS swistrack-3d RUNTIME DESTINATION $<IF:$<BOOL:${WIN32}>,.,${CMAKE_INSTALL_BINDIR}>)
+	if(SWISTRACK_BUILD_TESTS)
+		add_executable(TestMultiViewGeometry Code/tests/TestMultiViewGeometry.cpp ${SWISTRACK_3D_SOURCES})
+		target_include_directories(TestMultiViewGeometry PRIVATE Code/core)
+		target_include_directories(TestMultiViewGeometry SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
+		target_link_libraries(TestMultiViewGeometry PRIVATE ${OpenCV_LIBS})
+		add_test(NAME MultiViewGeometry COMMAND TestMultiViewGeometry)
 	endif()
 endif()
