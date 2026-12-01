@@ -199,6 +199,36 @@ static void TestRandomWalk(unsigned int seed, int & totalSwitches, int & totalAm
 	CHECK(missed == 0, "random walk (seed %u): %d unassigned detections", seed, missed);
 }
 
+// Two objects of different apparent size (e.g. at different heights under a top-down camera) are hidden together
+// and reappear at each other's positions. Motion alone would swap them; the size cue keeps the identities.
+static void TestSizeCue() {
+	MultiObjectTracker::Parameters parameters;
+	parameters.sizeWeight = 1.0;
+	MultiObjectTracker tracker;
+	tracker.SetParameters(parameters);
+	cv::Point2f a(100, 100), b(112, 100);
+	int idA = -1, idB = -1;
+	for (int f = 0; f < 20; f++) {
+		std::vector<Detection> detections = {Detection(a, 1.0f, -1, 10.0f), Detection(b, 1.0f, -1, 20.0f)};
+		std::vector<int> ids = tracker.Update(f, detections);
+		idA = ids[0];
+		idB = ids[1];
+	}
+	CHECK(idA >= 0 && idB >= 0 && idA != idB, "size: tracks not confirmed (%d, %d)", idA, idB);
+	for (int f = 20; f < 26; f++) tracker.Update(f, {});
+	std::vector<Detection> swapped = {Detection(b, 1.0f, -1, 10.0f), Detection(a, 1.0f, -1, 20.0f)};
+	std::vector<int> ids = tracker.Update(26, swapped);
+	CHECK(ids[0] == idA && ids[1] == idB, "size: identities after reappearing (%d, %d), expected (%d, %d)", ids[0], ids[1], idA, idB);
+
+	// Relative height: an object whose apparent size grows from 10 to 12.5 px rose by 20% of its distance to the camera
+	MultiObjectTracker single;
+	single.SetParameters(parameters);
+	for (int f = 0; f < 200; f++) single.Update(f, {Detection(cv::Point2f(50, 50), 1.0f, -1, f < 100 ? 10.0f : 12.5f)});
+	auto tracks = single.GetTracks();
+	CHECK(tracks.size() == 1 && std::abs(tracks[0].size - 12.5f) < 0.3f && std::abs(tracks[0].relativeHeight - 0.2f) < 0.03f,
+		"size: filtered size %.2f, relative height %.3f (expected 12.5, 0.2)", tracks.empty() ? 0.0f : tracks[0].size, tracks.empty() ? 0.0f : tracks[0].relativeHeight);
+}
+
 int main() {
 	TestCrossing();
 	TestOcclusion();
@@ -207,6 +237,7 @@ int main() {
 	TestFixedNumberWithNoise();
 	TestDetectionIDs();
 	TestFrameGaps();
+	TestSizeCue();
 	int switches = 0, ambiguous = 0;
 	for (unsigned int seed = 1; seed <= 10; seed++) TestRandomWalk(seed, switches, ambiguous);
 	std::printf("random walk (10 x 20 objects x 500 frames): %d ID switches, %d of them with another object closer than 3 px\n", switches, ambiguous);

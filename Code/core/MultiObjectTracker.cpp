@@ -15,7 +15,8 @@ THISCLASS::Parameters::Parameters():
 	minHits(3), maxAge(30),
 	directionWeight(0.2), directionDeltaFrames(3),
 	observationCentricRecovery(true), observationCentricReupdate(true),
-	useDetectionIDs(true), maxTracks(0), fixedNumberOfObjects(false), reidentificationDistance(0) {
+	useDetectionIDs(true), maxTracks(0), fixedNumberOfObjects(false), reidentificationDistance(0),
+	sizeWeight(0.0), sizeNoise(0.15), sizeProcessNoise(0.01) {
 }
 
 THISCLASS::MultiObjectTracker():
@@ -59,6 +60,36 @@ void THISCLASS::Initiate(Track & track, cv::Point2f z, int frameNumber) const {
 	track.lastFrame = frameNumber;
 	track.xAtLastObservation = track.x;
 	track.PAtLastObservation = track.P;
+	ResetSize(track);
+}
+
+// --- Apparent size (log scale, random walk) -----------------------------------
+
+void THISCLASS::ResetSize(Track & track) {
+	track.logSize = 0;
+	track.logSizeVariance = 0;
+	track.minLogSize = sInfinity;
+}
+
+void THISCLASS::CorrectSize(Track & track, float size) const {
+	if (! (size > 0)) return;
+	const double r = mParameters.sizeNoise * mParameters.sizeNoise;
+	const double z = std::log((double)size);
+	if (track.logSizeVariance <= 0) {
+		track.logSize = z;
+		track.logSizeVariance = std::max(r, 1e-12);
+	} else {
+		const double k = track.logSizeVariance / (track.logSizeVariance + r);
+		track.logSize += k * (z - track.logSize);
+		track.logSizeVariance *= 1 - k;
+	}
+	track.minLogSize = std::min(track.minLogSize, track.logSize);
+}
+
+double THISCLASS::SizeDistance2(const Track & track, float size) const {
+	if (! (size > 0) || track.logSizeVariance <= 0) return 0;
+	const double d = std::log((double)size) - track.logSize;
+	return d * d / (track.logSizeVariance + mParameters.sizeNoise * mParameters.sizeNoise);
 }
 
 void THISCLASS::Predict(Track & track, int frameNumber) const {
@@ -70,6 +101,7 @@ void THISCLASS::Predict(Track & track, int frameNumber) const {
 	track.x = F * track.x;
 	track.P = F * track.P * F.t() + ProcessNoise(dt);
 	track.lastFrame = frameNumber;
+	if (track.logSizeVariance > 0) track.logSizeVariance += dt * mParameters.sizeProcessNoise * mParameters.sizeProcessNoise;
 }
 
 void THISCLASS::Correct(Track & track, cv::Point2f z) const {
@@ -86,6 +118,18 @@ void THISCLASS::Correct(Track & track, cv::Point2f z) const {
 
 // --- Association -------------------------------------------------------------
 
+double THISCLASS::SizeCost(const Track & track, float size) const {
+	// Capped at 3 standard deviations: merged or partially visible blobs have unreliable sizes, so a size
+	// mismatch makes an association less likely, but never impossible.
+	if (mParameters.sizeWeight <= 0) return 0;
+	return mParameters.sizeWeight * std::min(SizeDistance2(track, size), 9.0) / 9.0;
+}
+
+bool THISCLASS::ReliableSize(const Detection & detection) const {
+	// Split or low-confidence detections (e.g. parts of a merged blob) only cover part of the object
+	return detection.size > 0 && detection.score >= mParameters.newTrackScoreThreshold;
+}
+
 double THISCLASS::Cost(const Track & track, const Detection & detection, CostMode mode) const {
 	const Parameters & p = mParameters;
 
@@ -93,7 +137,7 @@ double THISCLASS::Cost(const Track & track, const Detection & detection, CostMod
 		if (track.observations.empty()) return sInfinity;
 		double d = cv::norm(detection.position - track.observations.back().position);
 		if (d > p.maxDistance) return sInfinity;
-		return d * d / (p.maxDistance * p.maxDistance);
+		return d * d / (p.maxDistance * p.maxDistance) + (ReliableSize(detection) ? SizeCost(track, detection.size) : 0);
 	}
 
 	// Distance to the prediction
@@ -111,6 +155,9 @@ double THISCLASS::Cost(const Track & track, const Detection & detection, CostMod
 	} else {
 		cost = euclidean2 / (p.maxDistance * p.maxDistance);
 	}
+
+	// Apparent-size consistency (height above the ground and individual size)
+	if (ReliableSize(detection)) cost += SizeCost(track, detection.size);
 
 	// Velocity-direction consistency (OC-SORT observation-centric momentum)
 	if (p.directionWeight > 0 && track.observations.size() >= 2) {
@@ -181,6 +228,7 @@ void THISCLASS::Assign(Track & track, int detectionIndex, const Detection & dete
 	}
 
 	Correct(track, detection.position);
+	if (ReliableSize(detection)) CorrectSize(track, detection.size);
 
 	track.hits++;
 	track.framesSinceUpdate = 0;
@@ -239,7 +287,14 @@ void THISCLASS::PromoteConfirmedTracks() {
 			const Track & lost = mTracks[lostSlots[c]];
 			cv::Point2f last = lost.observations.empty() ? cv::Point2f((float)lost.x(0), (float)lost.x(1)) : lost.observations.back().position;
 			double d = cv::norm(origin - last);
-			cost[(size_t)r * cols + c] = (p.reidentificationDistance > 0 && d > p.reidentificationDistance) ? sInfinity : d;
+			double value = d;
+			if (p.sizeWeight > 0 && candidate.logSizeVariance > 0 && lost.logSizeVariance > 0) {
+				// Individuals differ in size: prefer the lost object with the most similar size
+				double ds = candidate.logSize - lost.logSize;
+				double d2 = ds * ds / (candidate.logSizeVariance + lost.logSizeVariance + p.sizeNoise * p.sizeNoise);
+				value = d / std::max(p.maxDistance, 1.0) + p.sizeWeight * std::min(d2, 9.0) / 9.0;
+			}
+			cost[(size_t)r * cols + c] = (p.reidentificationDistance > 0 && d > p.reidentificationDistance) ? sInfinity : value;
 		}
 	}
 
@@ -368,6 +423,7 @@ std::vector<int> THISCLASS::Update(int frameNumber, const std::vector<Detection>
 		inserted.framesSinceUpdate = 0;
 		inserted.detectionIndex = i;
 		inserted.observations.push_back(Observation{frameNumber, detection.position});
+		CorrectSize(inserted, detection.size);
 		if (p.minHits <= 1 || mFrameCount == 1) inserted.state = sTracked;
 	}
 
@@ -395,6 +451,9 @@ std::vector<THISCLASS::TrackInfo> THISCLASS::GetTracks() const {
 		info.velocity = cv::Point2f((float)track.x(2), (float)track.x(3));
 		info.observation = track.observations.empty() ? info.position : track.observations.back().position;
 		info.positionCovariance = cv::Matx22d(track.P(0, 0), track.P(0, 1), track.P(1, 0), track.P(1, 1));
+		// Apparent size s ~ 1 / (distance to the camera), so (h - h_lowest) / (D - h_lowest) = 1 - s_lowest / s
+		info.size = track.logSizeVariance > 0 ? (float)std::exp(track.logSize) : 0.0f;
+		info.relativeHeight = track.logSizeVariance > 0 ? (float)(1.0 - std::exp(track.minLogSize - track.logSize)) : 0.0f;
 		info.hits = track.hits;
 		info.framesSinceUpdate = track.framesSinceUpdate;
 		info.detectionIndex = track.detectionIndex;

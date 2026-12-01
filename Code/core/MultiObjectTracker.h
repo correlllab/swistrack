@@ -19,7 +19,12 @@
 	 - tentative/confirmed/lost track life cycle,
 	 - detections that already carry an identity (e.g. fiducial markers) bypass data association,
 	 - an optional "known number of objects" mode that never creates more than N identities and
-	   re-identifies lost objects instead (typical for animal experiments with a fixed group size).
+	   re-identifies lost objects instead (typical for animal experiments with a fixed group size),
+	 - an optional apparent-size cue ("2.5D" mode for a single top-down camera): each track filters the
+	   logarithm of its apparent size. With a camera above the arena, an object that is closer to the camera
+	   (higher up) looks larger, and individuals differ in size, so a size mismatch makes an association less
+	   likely. This separates objects that cross at different heights. The filtered size also gives a
+	   relative height estimate.
 
 	This class has no GUI or SwisTrack core dependencies, so it can be unit-tested and reused.
 */
@@ -46,6 +51,9 @@ public:
 		int maxTracks;						//!< Max. number of simultaneous tracks (0 = unlimited).
 		bool fixedNumberOfObjects;			//!< Known number of objects: only IDs 0..maxTracks-1 are used; newly confirmed tracks inherit the ID of a lost object.
 		double reidentificationDistance;	//!< (fixed number of objects) Max. distance for re-identifying a lost track, 0 = unlimited [px].
+		double sizeWeight;					//!< Weight of the apparent-size consistency cost, 0 to disable (see class description).
+		double sizeNoise;					//!< Relative standard deviation of a size measurement (0.15 = 15%).
+		double sizeProcessNoise;			//!< Relative change of the apparent size per frame (standard deviation).
 
 		Parameters();
 	};
@@ -55,8 +63,9 @@ public:
 		cv::Point2f position;		//!< Position [px].
 		float score;				//!< Confidence in [0, 1].
 		int id;						//!< Known identity (>= 0), or -1.
-		Detection(): position(), score(1.0f), id(-1) {}
-		Detection(cv::Point2f position, float score = 1.0f, int id = -1): position(position), score(score), id(id) {}
+		float size;					//!< Apparent size (e.g. square root of the area) [px], or 0 if unknown.
+		Detection(): position(), score(1.0f), id(-1), size(0.0f) {}
+		Detection(cv::Point2f position, float score = 1.0f, int id = -1, float size = 0.0f): position(position), score(score), id(id), size(size) {}
 	};
 
 	//! Track life cycle state.
@@ -74,6 +83,8 @@ public:
 		cv::Point2f velocity;		//!< Filtered velocity [px/frame].
 		cv::Point2f observation;	//!< Last associated detection [px].
 		cv::Matx22d positionCovariance;
+		float size;					//!< Filtered apparent size [px], or 0 if unknown.
+		float relativeHeight;		//!< Height above the lowest level this object was seen at, as a fraction of its distance to the camera (0 if unknown).
 		int hits;					//!< Number of associated detections.
 		int framesSinceUpdate;		//!< 0 if associated in the current frame.
 		int detectionIndex;			//!< Index of the detection associated in the current frame, or -1.
@@ -122,6 +133,9 @@ private:
 		std::deque<Observation> observations;	//!< Recent associated observations (newest last).
 		tState xAtLastObservation;			//!< Filter state right after the last update (for re-update).
 		tCovariance PAtLastObservation;
+		double logSize;						//!< Filtered log of the apparent size (random walk).
+		double logSizeVariance;				//!< Variance of logSize, 0 = no size measured yet.
+		double minLogSize;					//!< Smallest filtered log size so far (lowest level seen).
 	};
 
 	Parameters mParameters;
@@ -135,6 +149,9 @@ private:
 	void Correct(Track & track, cv::Point2f z) const;
 	void Initiate(Track & track, cv::Point2f z, int frameNumber) const;
 	tCovariance ProcessNoise(double dt) const;
+	void CorrectSize(Track & track, float size) const;
+	double SizeDistance2(const Track & track, float size) const;	//!< Squared normalized size innovation (0 if unknown).
+	static void ResetSize(Track & track);
 
 	// Association
 	enum CostMode {
@@ -142,6 +159,8 @@ private:
 		sCostLastObservation	//!< Distance to the last observation (OC-SORT recovery).
 	};
 	double Cost(const Track & track, const Detection & detection, CostMode mode) const;
+	double SizeCost(const Track & track, float size) const;
+	bool ReliableSize(const Detection & detection) const;
 	void Associate(std::vector<int> & trackIDs, std::vector<int> & detectionIndices, const std::vector<Detection> & detections, CostMode mode, int frameNumber);
 	void Assign(Track & track, int detectionIndex, const Detection & detection, int frameNumber);
 	int AllocateID();
