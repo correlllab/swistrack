@@ -17,6 +17,7 @@ ZebraFish-03 ZebraFish-04`, ~4 GB) to fetch fewer. `run.py` tracks each sequence
 
 - the top view only (blob splitting, multi-object tracking with the known number of fish),
 - the top view with the apparent-size cue (*Size weight* 0.5),
+- both of these with identity recovery (`swistrack-reid` on the particles and tracks),
 - both views with `swistrack-3d` (if the front view was prepared),
 
 and scores the tracks in the top view (bounding box centers at half resolution, 40 px match threshold, about half a

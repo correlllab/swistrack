@@ -36,7 +36,8 @@ def tracker_2d(fish, size_weight):
     return [f'<component type="MultiObjectTracking"><parameter name="MaxNumberOfTracks" value="{fish}"/>'
             f'<parameter name="FixedNumberOfObjects" value="true"/><parameter name="MaxDistance" value="70"/>'
             f'<parameter name="SizeWeight" value="{size_weight}"/></component>',
-            '<component type="OutputTracksCSV"><parameter name="File" value="tracks.csv"/></component>']
+            '<component type="OutputTracksCSV"><parameter name="File" value="tracks.csv"/></component>',
+            '<component type="OutputParticlesToFile"/>']  # track IDs and appearance, for swistrack-reid
 
 
 def evaluate(gt, hypothesis):
@@ -68,6 +69,9 @@ for seq in sequences:
     for name, weight in (("top view", 0), ("top view + size cue", 0.5)):
         out = run_swistrack(folder, f"track_size{weight}", detection(40, 60) + tracker_2d(fish, weight))
         r[name] = evaluate(gt, os.path.join(out, "tracks.csv"))
+        subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles.csv"), os.path.join(out, "tracks.csv"),
+                        "--out", os.path.join(out, "tracks_reid.csv")], check=True, stderr=subprocess.DEVNULL)
+        r[name + " + identity recovery"] = evaluate(gt, os.path.join(out, "tracks_reid.csv"))
     if os.path.exists(os.path.join(folder, "front", "video.avi")):
         top = run_swistrack(folder, "detect", detection(40, 60) + ['<component type="OutputParticlesToFile"/>'])
         front = run_swistrack(os.path.join(folder, "front"), "detect", detection(25, 30) + ['<component type="OutputParticlesToFile"/>'])
