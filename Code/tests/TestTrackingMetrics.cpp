@@ -27,6 +27,20 @@ static Detection At(int frame, int id, double x, double y = 0) {
 int main() {
 	const double T = 10;
 
+	// 3D: same (x, y), but 15 apart in z -> no match within 10; 6 apart in z and 8 in x -> distance 10, a match.
+	{
+		Detection g = At(0, 1, 0), h = At(0, 2, 0);
+		g.z = 0;
+		h.z = 15;
+		Result r = Evaluate({g}, {h}, T);
+		Check("3D", "matches (far in z)", r.matches, 0);
+		h.x += 8;
+		h.z = 6;
+		r = Evaluate({g}, {h}, T);
+		Check("3D", "matches (distance 10)", r.matches, 1);
+		Check("3D", "MOTP", r.motp, 10, 1e-9);
+	}
+
 	// Perfect tracking: 2 objects, 5 frames.
 	{
 		std::vector<Detection> gt, hyp;

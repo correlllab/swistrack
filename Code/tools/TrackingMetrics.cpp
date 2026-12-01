@@ -21,9 +21,9 @@ const double NaN = std::numeric_limits<double>::quiet_NaN();
 // Detections of one frame, as indices into the (contiguous) ID space.
 struct FrameData {
 	std::vector<int> gt;		// ground truth ID index
-	std::vector<double> gtX, gtY;
+	std::vector<double> gtX, gtY, gtZ;
 	std::vector<int> hyp;		// hypothesis ID index
-	std::vector<double> hypX, hypY;
+	std::vector<double> hypX, hypY, hypZ;
 };
 
 std::vector<std::string> SplitCSVLine(const std::string & line) {
@@ -54,12 +54,12 @@ bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, 
 		return false;
 	}
 	auto header = SplitCSVLine(line);
-	int columns[4] = {-1, -1, -1, -1};
-	const char * names[4] = {"frame", "id", "x", "y"};
+	int columns[5] = {-1, -1, -1, -1, -1};
+	const char * names[5] = {"frame", "id", "x", "y", "z"};	// z is optional
 	for (int c = 0; c < (int) header.size(); c++) {
 		std::string name = header[c];
 		std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return (char) std::tolower(ch); });
-		for (int k = 0; k < 4; k++)
+		for (int k = 0; k < 5; k++)
 			if (name == names[k] && columns[k] < 0) columns[k] = c;
 	}
 	for (int k = 0; k < 4; k++) {
@@ -82,6 +82,10 @@ bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, 
 			d.id = std::stoi(fields[columns[1]]);
 			d.x = std::stod(fields[columns[2]]);
 			d.y = std::stod(fields[columns[3]]);
+			if (columns[4] >= 0) {
+				if (columns[4] >= (int) fields.size()) throw std::invalid_argument("missing field");
+				d.z = std::stod(fields[columns[4]]);
+			}
 			detections.push_back(d);
 		} catch (const std::exception &) {
 			error = filename + ": invalid line " + std::to_string(lineNumber) + ": " + line;
@@ -121,17 +125,19 @@ Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<De
 		f.gt.push_back(gtIndex[d.id]);
 		f.gtX.push_back(d.x);
 		f.gtY.push_back(d.y);
+		f.gtZ.push_back(d.z);
 	}
 	for (auto & d : hypothesis) {
 		auto & f = frames[d.frame];
 		f.hyp.push_back(hypIndex[d.id]);
 		f.hypX.push_back(d.x);
 		f.hypY.push_back(d.y);
+		f.hypZ.push_back(d.z);
 	}
 	r.frames = (int) frames.size();
 
 	auto distance = [](const FrameData & f, int i, int j) {
-		return std::hypot(f.gtX[i] - f.hypX[j], f.gtY[i] - f.hypY[j]);
+		return std::hypot(f.gtX[i] - f.hypX[j], f.gtY[i] - f.hypY[j], f.gtZ[i] - f.hypZ[j]);
 	};
 
 	// ---------------------------------------------------------------- CLEAR MOT

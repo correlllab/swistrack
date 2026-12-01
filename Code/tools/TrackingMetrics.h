@@ -6,7 +6,7 @@
 
 //! Multi-object tracking metrics for point targets (CLEAR MOT, identity metrics, HOTA).
 /*!
-	Ground truth and hypothesis are lists of (frame, id, x, y) detections. Two points match if their Euclidean
+	Ground truth and hypothesis are lists of (frame, id, x, y[, z]) detections. Two points match if their Euclidean
 	distance d is at most the threshold. HOTA uses the similarity max(0, 1 - d / threshold).
 
 	CLEAR MOT (Bernardin & Stiefelhagen 2008), following py-motmetrics:
@@ -27,6 +27,7 @@ struct Detection {
 	int id;
 	double x;
 	double y;
+	double z = 0;		//!< Optional third coordinate (3D tracking); 0 for 2D data.
 };
 
 struct Result {
@@ -72,7 +73,7 @@ struct Result {
 //! Computes all metrics. Each (frame, id) pair must occur at most once in each list.
 Result Evaluate(const std::vector<Detection> & groundTruth, const std::vector<Detection> & hypothesis, double threshold);
 
-//! Reads a CSV file with a header line containing (at least) the columns frame, id, x, y (in any order).
+//! Reads a CSV file with a header line containing (at least) the columns frame, id, x, y (in any order), and optionally z.
 bool ReadCSV(const std::string & filename, std::vector<Detection> & detections, std::string & error);
 
 //! Returns an error message if a (frame, id) pair occurs more than once, or an empty string.
