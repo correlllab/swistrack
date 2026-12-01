@@ -80,6 +80,19 @@ To correct the tracks file afterwards, from the end of each encounter, run the p
 swistrack-reid testing/particles.csv testing/tracks.csv --out tracks_reid.csv
 ```
 
+#### Identity network
+
+Size, shape and intensity separate animals that differ in size. To recognize similar animals, train a small network on a recording of the group (`Code/tools/train_identity.py`, needs Python with `torch`, `onnx`, `scipy` and `opencv-python`):
+
+```sh
+python Code/tools/train_identity.py video.avi testing/particles.csv testing/tracks.csv --animals 5 --out identity.onnx \
+       --particles-out particles_identity.csv
+```
+
+It needs no manual labels. It learns from crops of animals that are alone, rotated to point in their direction of motion. In frames in which all N animals are alone, the N tracks are N different animals: the network is trained on the longest run of such frames, then labels further runs when it is confident, and is retrained (as [idtracker.ai](https://idtracker.ai) does). Training takes seconds to a minute. A self-check on the remaining runs (the network must name N different animals) tells whether the network is reliable; if it is not, for example when the video has too few frames with all animals alone, it is not used.
+
+Select the model as *Identity model* in `MultiObjectTracking` to use it during live tracking (OpenCV's dnn module runs it), or run `swistrack-reid particles_identity.csv testing/tracks.csv` to correct a tracks file.
+
 ### Real videos: 3D-ZeF zebrafish
 
 The [3D-ZeF](https://motchallenge.net/data/3D-ZeF20/) benchmark (Pedersen et al., CVPR 2020) has top and front videos of 2 to 5 zebrafish (60 fps) with manually annotated identities. Identity accuracy (IDF1) of SwisTrack, the original [idTracker](https://github.com/idTracker/idTracker) (Pérez-Escudero et al., Nature Methods 2014) and [idtracker.ai](https://idtracker.ai) 6.0 on the training sequences, scored in the top view (half resolution, 40 px match threshold, about half a fish length), with comparable segmentation for all trackers:
@@ -91,7 +104,7 @@ The [3D-ZeF](https://motchallenge.net/data/3D-ZeF20/) benchmark (Pedersen et al.
 | ZebraFish-03 | 2 | 0.986 | 0.986 | 0.986 | **1.000** | 0.853 | 0.974 |
 | ZebraFish-04 | 5 | 0.678 | 0.812 | 0.988 | 0.897 | 0.915 | **0.992** |
 
-*+ identity recovery* is the top view with the size cue, corrected with `swistrack-reid`. During live tracking, where swaps are corrected 120 frames after the encounter, it reaches 0.810 on ZebraFish-02 and 0.924 on ZebraFish-04. Without the size cue, identity recovery improves the top view to 0.810 (ZebraFish-02) and 0.799 (ZebraFish-04).
+*+ identity recovery* is the top view with the size cue, corrected with `swistrack-reid`. During live tracking, where swaps are corrected 120 frames after the encounter, it reaches 0.810 on ZebraFish-02 and 0.924 on ZebraFish-04. Without the size cue, identity recovery improves the top view to 0.810 (ZebraFish-02) and 0.799 (ZebraFish-04); with an [identity network](#identity-network) (trained in 12 s, no manual labels), to 0.986 on ZebraFish-04 (0.901 live). On the other sequences, the identity network failed its self-check (ZebraFish-01, -02: too few or too short runs with all fish alone) or changed nothing (ZebraFish-03).
 
 Only the top view of ZebraFish-01 was downloaded, and the other trackers were not run on it. Both idTrackers identify each animal by its appearance, learned from the whole video, so they work offline only. On an Apple M4 Pro, SwisTrack runs at about 200 frames per second on ZebraFish-03 (1800 frames); idTracker needs 30 to 45 s per sequence; idtracker.ai, which trains neural networks on each video, needs 35 minutes for ZebraFish-03, 41 minutes for ZebraFish-02 (900 frames) and 67 minutes for ZebraFish-04 (910 frames). idTracker was run under GNU Octave instead of MATLAB, and reports a point near the head that varies more than the blob centers of the other trackers; this costs it some matches at 40 px (at 60 px: 0.93 on ZebraFish-03 and 0.96 on ZebraFish-04).
 
