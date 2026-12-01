@@ -6,6 +6,7 @@
 #include "DataStructureParticles.h"
 #include "DataStructureTracks.h"
 #include "MultiObjectTracker.h"
+#include "IdentityRecovery.h"
 
 //! Multi-object tracking with a Kalman filter, optimal association, ByteTrack two-stage association and OC-SORT occlusion handling.
 class ComponentMultiObjectTracking: public Component {
@@ -31,6 +32,8 @@ private:
 	MultiObjectTracker mTracker;				//!< The tracker.
 	unsigned int mMaxNumberOfPoints;			//!< (configuration) The maximum number of points per track to keep in memory.
 	bool mOutputFilteredPositions;				//!< (configuration) Whether trajectories contain filtered positions (instead of raw detections).
+	IdentityRecovery mRecovery;					//!< Restores identities swapped during encounters, from the particle appearance.
+	bool mRecoverIdentities;					//!< (configuration) Whether identity recovery is enabled.
 
 	DataStructureTracks::tTrackMap mTracks;		//!< Confirmed tracks (published to the core).
 	DataStructureTracks::tTrackMap mTentativeTracks;	//!< Trajectories of tentative tracks (published once confirmed).

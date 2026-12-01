@@ -9,7 +9,7 @@
 
 THISCLASS::ComponentMultiObjectTracking(SwisTrackCore * stc):
 	Component(stc, wxT("MultiObjectTracking")),
-	mTracker(), mMaxNumberOfPoints(100), mOutputFilteredPositions(true),
+	mTracker(), mMaxNumberOfPoints(100), mOutputFilteredPositions(true), mRecovery(), mRecoverIdentities(false),
 	mTracks(), mTentativeTracks(),
 	mDisplayOutput(wxT("Output"), wxT("Tracking")) {
 
@@ -30,6 +30,7 @@ THISCLASS::~ComponentMultiObjectTracking() {
 
 void THISCLASS::OnStart() {
 	mTracker.Reset();
+	mRecovery.Reset();
 	mTracks.clear();
 	mTentativeTracks.clear();
 	OnReloadConfiguration();
@@ -66,6 +67,14 @@ void THISCLASS::OnReloadConfiguration() {
 	if (p.sizeNoise <= 0) AddError(wxT("The size measurement noise must be positive."));
 
 	mTracker.SetParameters(p);
+
+	IdentityRecovery::Parameters r;
+	mRecoverIdentities = GetConfigurationBool(wxT("IdentityRecovery"), false);
+	r.encounterDistance = GetConfigurationDouble(wxT("IdentityRecoveryDistance"), r.encounterDistance);
+	r.lag = std::max(1, GetConfigurationInt(wxT("IdentityRecoveryLag"), r.lag));
+	r.margin = GetConfigurationDouble(wxT("IdentityRecoveryMargin"), r.margin);
+	mRecovery.SetParameters(r);
+
 	mMaxNumberOfPoints = (unsigned int)std::max(1, GetConfigurationInt(wxT("MaxNumberOfPoints"), 100));
 	mOutputFilteredPositions = GetConfigurationBool(wxT("OutputFilteredPositions"), true);
 }
@@ -85,9 +94,20 @@ void THISCLASS::OnStep() {
 		detections.push_back(MultiObjectTracker::Detection(particle.mCenter, particle.mScore, particle.mID, particle.mArea > 0 ? (float)std::sqrt(particle.mArea) : 0.0f));
 	std::vector<int> ids = mTracker.Update(frameNumber, detections);
 
-	// Label the particles with their track ID
+	// Identity recovery: appearance of the particle associated with each confirmed track
+	if (mRecoverIdentities) {
+		std::vector<IdentityRecovery::Observation> observations;
+		for (auto & info : mTracker.GetTracks()) {
+			if (info.state == MultiObjectTracker::sTentative || info.detectionIndex < 0) continue;
+			observations.push_back(IdentityRecovery::Observation{info.id, info.position, (*particles)[info.detectionIndex].mAppearance});
+		}
+		mRecovery.Add(frameNumber, observations);
+	}
+	auto identity = [&](int id) { return (mRecoverIdentities && id >= 0) ? mRecovery.Identity(id) : id; };
+
+	// Label the particles with their track ID (identity)
 	for (size_t i = 0; i < particles->size(); i++)
-		(*particles)[i].mID = ids[i];
+		(*particles)[i].mID = identity(ids[i]);
 
 	// Update the trajectories
 	std::set<int> alive;
@@ -113,7 +133,7 @@ void THISCLASS::OnStep() {
 			}
 		}
 
-		track->mID = info.id;
+		track->mID = identity(info.id);
 		track->mVelocity = info.velocity;
 		if (info.detectionIndex >= 0) {
 			cv::Point2f point = mOutputFilteredPositions ? info.position : info.observation;

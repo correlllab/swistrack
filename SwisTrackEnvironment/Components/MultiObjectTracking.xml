@@ -157,6 +157,41 @@
 			<onchange>reload</onchange>
 		</parameter>
 
+		<title>Identity recovery (appearance)</title>
+		<label>When animals touch or cross, the tracker can swap their identities, and every swap lasts until the end of the video. With identity recovery, each identity learns the appearance of its animal (size, length, width, and intensity after background subtraction) while it is alone. After an encounter, the identities are swapped back if the appearance of the animals clearly fits better. The decision is taken a lag after the encounter, so wrong identities are output for up to this many frames (swistrack-reid corrects the output files from the end of the encounter). Needs particles with appearance (BlobDetectionSplitting).</label>
+		<parameter type="checkbox">
+			<name>IdentityRecovery</name>
+			<label>Recover identities from appearance</label>
+			<default>0</default>
+			<onchange>reload</onchange>
+		</parameter>
+		<parameter type="double">
+			<name>IdentityRecoveryDistance</name>
+			<label>Encounter distance</label>
+			<min>1</min>
+			<max>1000</max>
+			<default>40</default>
+			<unit>pixels</unit>
+			<onchange>reload</onchange>
+		</parameter>
+		<parameter type="integer">
+			<name>IdentityRecoveryLag</name>
+			<label>Frames after an encounter used to decide</label>
+			<min>1</min>
+			<max>3000</max>
+			<default>120</default>
+			<unit>frames</unit>
+			<onchange>reload</onchange>
+		</parameter>
+		<parameter type="double">
+			<name>IdentityRecoveryMargin</name>
+			<label>Evidence needed to change identities</label>
+			<min>0</min>
+			<max>100</max>
+			<default>5</default>
+			<onchange>reload</onchange>
+		</parameter>
+
 		<title>Detection scores</title>
 		<label>Detectors that report a confidence (e.g. deep learning) use these thresholds. Blob detectors always report 1.</label>
 		<parameter type="double">
