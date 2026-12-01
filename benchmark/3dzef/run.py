@@ -1,14 +1,23 @@
 """Runs SwisTrack on prepared 3D-ZeF sequences (top view only, with and without the size cue, and two-camera 3D)
 and prints the identity metrics, scored in the top view.
 
-Usage: python run.py BUILD_DIR WORK_DIR [ZebraFish-02 ...]    (requires numpy, opencv-python)
+Usage: python run.py BUILD_DIR WORK_DIR [ZebraFish-02 ...] [--identity-python PYTHON]    (requires numpy, opencv-python)
+With --identity-python (a Python with torch, onnx and scipy), identity recovery is also scored with an identity network
+trained by Code/tools/train_identity.py.
 """
 import csv, json, os, subprocess, sys
 import cv2
 import numpy as np
 
-build, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
-sequences = sys.argv[3:] or ["ZebraFish-01", "ZebraFish-02", "ZebraFish-03", "ZebraFish-04"]
+arguments = sys.argv[1:]
+identity_python = None
+if "--identity-python" in arguments:
+    k = arguments.index("--identity-python")
+    identity_python = arguments[k + 1]
+    del arguments[k:k + 2]
+build, work = os.path.abspath(arguments[0]), os.path.abspath(arguments[1])
+train_identity = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Code", "tools", "train_identity.py")
+sequences = arguments[2:] or ["ZebraFish-01", "ZebraFish-02", "ZebraFish-03", "ZebraFish-04"]
 FISH = {"ZebraFish-01": 2, "ZebraFish-02": 5, "ZebraFish-03": 2, "ZebraFish-04": 5}
 THRESHOLD = 40  # px in the half-resolution top view (about half a fish length)
 
@@ -72,6 +81,14 @@ for seq in sequences:
         subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles.csv"), os.path.join(out, "tracks.csv"),
                         "--out", os.path.join(out, "tracks_reid.csv")], check=True, stderr=subprocess.DEVNULL)
         r[name + " + identity recovery"] = evaluate(gt, os.path.join(out, "tracks_reid.csv"))
+        if identity_python:
+            subprocess.run([identity_python, train_identity, os.path.join(folder, "video.avi"), os.path.join(out, "particles.csv"),
+                            os.path.join(out, "tracks.csv"), "--animals", str(fish), "--out", os.path.join(out, "identity.onnx"),
+                            "--particles-out", os.path.join(out, "particles_identity.csv")], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles_identity.csv"), os.path.join(out, "tracks.csv"),
+                            "--out", os.path.join(out, "tracks_reid_network.csv")], check=True, stderr=subprocess.DEVNULL)
+            reliable = json.load(open(os.path.join(out, "identity.onnx.json")))["reliable"]
+            r[name + " + identity network" + ("" if reliable else " (failed self-check)")] = evaluate(gt, os.path.join(out, "tracks_reid_network.csv"))
     if os.path.exists(os.path.join(folder, "front", "video.avi")):
         top = run_swistrack(folder, "detect", detection(40, 60) + ['<component type="OutputParticlesToFile"/>'])
         front = run_swistrack(os.path.join(folder, "front"), "detect", detection(25, 30) + ['<component type="OutputParticlesToFile"/>'])
