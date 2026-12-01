@@ -51,8 +51,9 @@ void THISCLASS::OnStep() {
 	const int frameNumber = mCore->mDataStructureInput.mFrameNumber;
 	const wxDateTime frameTimestamp = mCore->mDataStructureInput.mFrameTimestamp;
 
+	// The gray image (e.g. after background subtraction), if any, adds intensity statistics to the particle appearance
 	mParticles.clear();
-	for (auto & blob : mSplitter.Detect(inputImage)) {
+	for (auto & blob : mSplitter.Detect(inputImage, mCore->mDataStructureImageGray.mImage)) {
 		Particle particle;
 		particle.mID = -1;
 		particle.mIDCovariance = -1;
@@ -62,6 +63,7 @@ void THISCLASS::OnStep() {
 		particle.mCompactness = 1.0 / blob.splitCount;
 		particle.mBoundingBox = blob.boundingBox;
 		particle.mScore = blob.score;
+		particle.mAppearance = blob.appearance;
 		particle.mFrameNumber = frameNumber;
 		particle.mFrameTimestamp = frameTimestamp;
 		mParticles.push_back(particle);

@@ -37,6 +37,8 @@ void THISCLASS::OnStart() {
 		<< "Area" << "\t"
 		<< "Orientation" << "\t"
 		<< "Compactness" << "\t"
+		<< "ID" << "\t"
+		<< "Appearance"
 		<< std::endl;
 }
 
@@ -66,8 +68,11 @@ void THISCLASS::OnStep() {
 	        << particle.mWorldCenter.x << "\t" << particle.mWorldCenter.y << "\t"
 	        << particle.mArea << "\t"
 	        << particle.mOrientation << "\t"
-	        << particle.mCompactness
-	        << std::endl;
+	        << particle.mCompactness << "\t"
+	        << particle.mID << "\t";
+		for (size_t i = 0; i < particle.mAppearance.size(); i++)
+			mFile << (i ? "," : "") << particle.mAppearance[i];
+		mFile << std::endl;
 	}
 }
 

@@ -1,6 +1,7 @@
 #ifndef HEADER_Particle
 #define HEADER_Particle
 #include <wx/datetime.h>
+#include <vector>
 #include <opencv2/core.hpp>
 
 //! A particle.
@@ -18,6 +19,7 @@ public:
 	cv::Mat mColorModel;		//!< Color histogram of the particle.
 	float mScore;				//!< Detection confidence in [0, 1] (1 for detectors without a notion of confidence).
 	cv::Rect2f mBoundingBox;	//!< Bounding box [pixels], empty if the detector does not provide one.
+	std::vector<float> mAppearance;	//!< Appearance features for re-identification, empty if not available.
 
 	int mFrameNumber;			//!< Frame number.
 	wxDateTime mFrameTimestamp;	//!< Frame timestamp.

@@ -34,6 +34,10 @@ public:
 		float score;
 		int splitCount;					//!< Number of objects the original blob was split into (1 = not split).
 		int label;						//!< Connected component label (for display).
+		//! Appearance of unsplit blobs (empty for split detections): log area, length and width (4 standard deviations
+		//! along and across the major axis), and, if an intensity image is given, the mean and standard deviation of
+		//! its pixel values in the blob.
+		std::vector<float> appearance;
 	};
 
 	BlobSplitter();
@@ -41,8 +45,9 @@ public:
 	const Parameters & GetParameters() const { return mParameters; }
 	void Reset();
 
-	//! Detects (and splits) blobs in a binary image (non-zero = foreground).
-	std::vector<Blob> Detect(const cv::Mat & binary);
+	//! Detects (and splits) blobs in a binary image (non-zero = foreground). The optional intensity image (8-bit, one
+	//! channel, same size, e.g. after background subtraction) adds intensity statistics to the blob appearance.
+	std::vector<Blob> Detect(const cv::Mat & binary, const cv::Mat & intensity = cv::Mat());
 
 	//! Returns the current object area estimate (given or learned).
 	double GetObjectArea() const;

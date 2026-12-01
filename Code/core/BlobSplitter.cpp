@@ -40,7 +40,7 @@ float THISCLASS::Orientation(double mu20, double mu02, double mu11) {
 	return (float)(0.5 * std::atan2(2.0 * mu11, mu20 - mu02));
 }
 
-std::vector<THISCLASS::Blob> THISCLASS::Detect(const cv::Mat & binary) {
+std::vector<THISCLASS::Blob> THISCLASS::Detect(const cv::Mat & binary, const cv::Mat & intensity) {
 	const Parameters & p = mParameters;
 	std::vector<Blob> blobs;
 	if (binary.empty()) return blobs;
@@ -48,6 +48,8 @@ std::vector<THISCLASS::Blob> THISCLASS::Detect(const cv::Mat & binary) {
 	cv::Mat mask;
 	if (binary.type() != CV_8UC1) binary.convertTo(mask, CV_8UC1);
 	else mask = binary;
+
+	const bool useIntensity = ! intensity.empty() && intensity.type() == CV_8UC1 && intensity.size() == binary.size();
 
 	cv::Mat stats, centroids;
 	int count = cv::connectedComponentsWithStats(mask, mLabels, stats, centroids, 8, CV_32S);
@@ -126,6 +128,22 @@ std::vector<THISCLASS::Blob> THISCLASS::Detect(const cv::Mat & binary) {
 			blob.score = k > 1 ? p.splitScore : 1.0f;
 			blob.splitCount = k;
 			blob.label = label;
+			if (k == 1) {
+				double a = mu20 / n, b = mu02 / n, c2 = mu11 / n;
+				double root = std::sqrt((a - b) * (a - b) / 4 + c2 * c2);
+				blob.appearance = {(float)std::log(n), (float)(4 * std::sqrt((a + b) / 2 + root)), (float)(4 * std::sqrt(std::max(0.0, (a + b) / 2 - root)))};
+				if (useIntensity) {
+					double s1 = 0, s2 = 0;
+					for (auto & q : pixels) {
+						double v = intensity.at<uchar>((int)q.y, (int)q.x);
+						s1 += v;
+						s2 += v * v;
+					}
+					double mean = s1 / n;
+					blob.appearance.push_back((float)mean);
+					blob.appearance.push_back((float)std::sqrt(std::max(0.0, s2 / n - mean * mean)));
+				}
+			}
 			blobs.push_back(blob);
 		}
 	}
