@@ -1,5 +1,5 @@
 #include "MultiObjectTracker.h"
-#define THISCLASS MultiObjectTracker
+#define THISCLASS MultiObjectTrackerT<D>
 
 #include <algorithm>
 #include <cmath>
@@ -8,9 +8,10 @@
 
 static const double sInfinity = std::numeric_limits<double>::infinity();
 
+template <int D>
 THISCLASS::Parameters::Parameters():
 	processNoise(1.0), measurementNoise(2.0), initialVelocityStd(10.0),
-	maxDistance(30.0), useMahalanobis(true), mahalanobisGate(13.8),
+	maxDistance(30.0), useMahalanobis(true), mahalanobisGate(D == 2 ? 13.8 : 16.27),
 	highScoreThreshold(0.5f), lowScoreThreshold(0.1f), newTrackScoreThreshold(0.6f),
 	minHits(3), maxAge(30),
 	directionWeight(0.2), directionDeltaFrames(3),
@@ -19,14 +20,17 @@ THISCLASS::Parameters::Parameters():
 	sizeWeight(0.0), sizeNoise(0.15), sizeProcessNoise(0.01) {
 }
 
-THISCLASS::MultiObjectTracker():
+template <int D>
+THISCLASS::MultiObjectTrackerT():
 	mParameters(), mTracks(), mNextID(0), mFrameCount(0), mLastFrameNumber(0) {
 }
 
+template <int D>
 void THISCLASS::SetParameters(const Parameters & parameters) {
 	mParameters = parameters;
 }
 
+template <int D>
 void THISCLASS::Reset() {
 	mTracks.clear();
 	mNextID = 0;
@@ -36,27 +40,40 @@ void THISCLASS::Reset() {
 
 // --- Kalman filter (constant velocity, white acceleration noise) ------------
 
-THISCLASS::tCovariance THISCLASS::ProcessNoise(double dt) const {
+template <int D>
+typename THISCLASS::tCovariance THISCLASS::ProcessNoise(double dt) const {
 	const double q = mParameters.processNoise * mParameters.processNoise;
 	const double a = dt * dt * dt * dt / 4.0 * q;
 	const double b = dt * dt * dt / 2.0 * q;
 	const double c = dt * dt * q;
-	return tCovariance(
-		a, 0, b, 0,
-		0, a, 0, b,
-		b, 0, c, 0,
-		0, b, 0, c);
+	tCovariance Q = tCovariance::zeros();
+	for (int i = 0; i < D; i++) {
+		Q(i, i) = a;
+		Q(i, i + D) = b;
+		Q(i + D, i) = b;
+		Q(i + D, i + D) = c;
+	}
+	return Q;
 }
 
-void THISCLASS::Initiate(Track & track, cv::Point2f z, int frameNumber) const {
+template <int D>
+typename THISCLASS::tPoint THISCLASS::StatePoint(const tState & x, int offset) {
+	double v[D];
+	for (int i = 0; i < D; i++) v[i] = x(offset + i);
+	return P::Make(v);
+}
+
+template <int D>
+void THISCLASS::Initiate(Track & track, tPoint z, int frameNumber) const {
 	const double r2 = mParameters.measurementNoise * mParameters.measurementNoise;
 	const double v2 = mParameters.initialVelocityStd * mParameters.initialVelocityStd;
-	track.x = tState(z.x, z.y, 0, 0);
+	track.x = tState::zeros();
 	track.P = tCovariance::zeros();
-	track.P(0, 0) = r2;
-	track.P(1, 1) = r2;
-	track.P(2, 2) = v2;
-	track.P(3, 3) = v2;
+	for (int i = 0; i < D; i++) {
+		track.x(i) = P::Get(z, i);
+		track.P(i, i) = r2;
+		track.P(i + D, i + D) = v2;
+	}
 	track.lastFrame = frameNumber;
 	track.xAtLastObservation = track.x;
 	track.PAtLastObservation = track.P;
@@ -65,12 +82,14 @@ void THISCLASS::Initiate(Track & track, cv::Point2f z, int frameNumber) const {
 
 // --- Apparent size (log scale, random walk) -----------------------------------
 
+template <int D>
 void THISCLASS::ResetSize(Track & track) {
 	track.logSize = 0;
 	track.logSizeVariance = 0;
 	track.minLogSize = sInfinity;
 }
 
+template <int D>
 void THISCLASS::CorrectSize(Track & track, float size) const {
 	if (! (size > 0)) return;
 	const double r = mParameters.sizeNoise * mParameters.sizeNoise;
@@ -86,38 +105,46 @@ void THISCLASS::CorrectSize(Track & track, float size) const {
 	track.minLogSize = std::min(track.minLogSize, track.logSize);
 }
 
+template <int D>
 double THISCLASS::SizeDistance2(const Track & track, float size) const {
 	if (! (size > 0) || track.logSizeVariance <= 0) return 0;
 	const double d = std::log((double)size) - track.logSize;
 	return d * d / (track.logSizeVariance + mParameters.sizeNoise * mParameters.sizeNoise);
 }
 
+template <int D>
 void THISCLASS::Predict(Track & track, int frameNumber) const {
 	const double dt = frameNumber - track.lastFrame;
 	if (dt <= 0) return;
 	tCovariance F = tCovariance::eye();
-	F(0, 2) = dt;
-	F(1, 3) = dt;
+	for (int i = 0; i < D; i++) F(i, i + D) = dt;
 	track.x = F * track.x;
 	track.P = F * track.P * F.t() + ProcessNoise(dt);
 	track.lastFrame = frameNumber;
 	if (track.logSizeVariance > 0) track.logSizeVariance += dt * mParameters.sizeProcessNoise * mParameters.sizeProcessNoise;
 }
 
-void THISCLASS::Correct(Track & track, cv::Point2f z) const {
+template <int D>
+void THISCLASS::Correct(Track & track, tPoint z) const {
 	const double r2 = mParameters.measurementNoise * mParameters.measurementNoise;
-	cv::Matx<double, 2, 4> H(1, 0, 0, 0, 0, 1, 0, 0);
-	cv::Matx22d S = H * track.P * H.t() + cv::Matx22d(r2, 0, 0, r2);
-	cv::Matx<double, 4, 2> K = track.P * H.t() * S.inv();
-	cv::Matx21d y(z.x - track.x(0), z.y - track.x(1));
+	cv::Matx<double, D, 2 * D> H = cv::Matx<double, D, 2 * D>::zeros();
+	cv::Matx<double, D, 1> y;
+	for (int i = 0; i < D; i++) {
+		H(i, i) = 1;
+		y(i) = P::Get(z, i) - track.x(i);
+	}
+	const cv::Matx<double, D, D> Rm = cv::Matx<double, D, D>::eye() * r2;
+	cv::Matx<double, D, D> S = H * track.P * H.t() + Rm;
+	cv::Matx<double, 2 * D, D> K = track.P * H.t() * S.inv();
 	track.x = track.x + K * y;
 	// Joseph form keeps P symmetric positive definite
 	tCovariance IKH = tCovariance::eye() - K * H;
-	track.P = IKH * track.P * IKH.t() + K * cv::Matx22d(r2, 0, 0, r2) * K.t();
+	track.P = IKH * track.P * IKH.t() + K * Rm * K.t();
 }
 
 // --- Association -------------------------------------------------------------
 
+template <int D>
 double THISCLASS::SizeCost(const Track & track, float size) const {
 	// Capped at 3 standard deviations: merged or partially visible blobs have unreliable sizes, so a size
 	// mismatch makes an association less likely, but never impossible.
@@ -125,11 +152,13 @@ double THISCLASS::SizeCost(const Track & track, float size) const {
 	return mParameters.sizeWeight * std::min(SizeDistance2(track, size), 9.0) / 9.0;
 }
 
+template <int D>
 bool THISCLASS::ReliableSize(const Detection & detection) const {
 	// Split or low-confidence detections (e.g. parts of a merged blob) only cover part of the object
 	return detection.size > 0 && detection.score >= mParameters.newTrackScoreThreshold;
 }
 
+template <int D>
 double THISCLASS::Cost(const Track & track, const Detection & detection, CostMode mode) const {
 	const Parameters & p = mParameters;
 
@@ -142,13 +171,19 @@ double THISCLASS::Cost(const Track & track, const Detection & detection, CostMod
 
 	// Distance to the prediction
 	const double r2 = p.measurementNoise * p.measurementNoise;
-	cv::Matx21d y(detection.position.x - track.x(0), detection.position.y - track.x(1));
-	const double euclidean2 = y(0) * y(0) + y(1) * y(1);
+	cv::Matx<double, D, 1> y;
+	double euclidean2 = 0;
+	for (int i = 0; i < D; i++) {
+		y(i) = P::Get(detection.position, i) - track.x(i);
+		euclidean2 += y(i) * y(i);
+	}
 	if (euclidean2 > p.maxDistance * p.maxDistance) return sInfinity;
 
 	double cost;
 	if (p.useMahalanobis) {
-		cv::Matx22d S(track.P(0, 0) + r2, track.P(0, 1), track.P(1, 0), track.P(1, 1) + r2);
+		cv::Matx<double, D, D> S;
+		for (int i = 0; i < D; i++)
+			for (int j = 0; j < D; j++) S(i, j) = track.P(i, j) + (i == j ? r2 : 0);
 		double d2 = (y.t() * S.inv() * y)(0, 0);
 		if (d2 > p.mahalanobisGate) return sInfinity;
 		cost = d2 / p.mahalanobisGate;
@@ -167,12 +202,12 @@ double THISCLASS::Cost(const Track & track, const Detection & detection, CostMod
 			previous = &*it;
 			if (last.frameNumber - it->frameNumber >= p.directionDeltaFrames) break;
 		}
-		cv::Point2f trackDirection = last.position - previous->position;
-		cv::Point2f candidateDirection = detection.position - last.position;
+		tPoint trackDirection = last.position - previous->position;
+		tPoint candidateDirection = detection.position - last.position;
 		const double minNorm = 2.0 * p.measurementNoise;	// below this, directions are dominated by noise
 		double n1 = cv::norm(trackDirection), n2 = cv::norm(candidateDirection);
 		if (n1 > minNorm && n2 > minNorm) {
-			double c = (trackDirection.x * candidateDirection.x + trackDirection.y * candidateDirection.y) / (n1 * n2);
+			double c = trackDirection.dot(candidateDirection) / (n1 * n2);
 			c = std::max(-1.0, std::min(1.0, c));
 			cost += p.directionWeight * std::acos(c) / CV_PI;
 		}
@@ -181,6 +216,7 @@ double THISCLASS::Cost(const Track & track, const Detection & detection, CostMod
 	return cost;
 }
 
+template <int D>
 void THISCLASS::Associate(std::vector<int> & trackIDs, std::vector<int> & detectionIndices, const std::vector<Detection> & detections, CostMode mode, int frameNumber) {
 	if (trackIDs.empty() || detectionIndices.empty()) return;
 
@@ -206,6 +242,7 @@ void THISCLASS::Associate(std::vector<int> & trackIDs, std::vector<int> & detect
 	detectionIndices.swap(remainingDetections);
 }
 
+template <int D>
 void THISCLASS::Assign(Track & track, int detectionIndex, const Detection & detection, int frameNumber) {
 	// Observation-centric re-update (OC-SORT): after missed frames, the filter coasted on its own prediction and
 	// accumulated error. Rewind to the state at the last observation, and re-run the filter along a virtual
@@ -243,14 +280,17 @@ void THISCLASS::Assign(Track & track, int detectionIndex, const Detection & dete
 	else if (track.state == sTentative && (track.hits >= mParameters.minHits || mFrameCount == 1)) track.state = sTracked;
 }
 
+template <int D>
 int THISCLASS::NumberOfIdentities() const {
 	return (int)mTracks.size();
 }
 
+template <int D>
 bool THISCLASS::FixedMode() const {
 	return mParameters.fixedNumberOfObjects && mParameters.maxTracks > 0;
 }
 
+template <int D>
 int THISCLASS::AllocateID() {
 	// With a known number of objects, new tracks get a temporary ID until they are confirmed
 	if (FixedMode()) {
@@ -262,6 +302,7 @@ int THISCLASS::AllocateID() {
 	return mNextID++;
 }
 
+template <int D>
 void THISCLASS::PromoteConfirmedTracks() {
 	// Known number of objects: a newly confirmed track (temporary ID) inherits the identity of a lost object,
 	// or takes a free identity. If all N objects are being tracked, it is spurious and dropped.
@@ -282,10 +323,10 @@ void THISCLASS::PromoteConfirmedTracks() {
 	LinearAssignment::tCostMatrix cost((size_t)rows * cols);
 	for (int r = 0; r < rows; r++) {
 		const Track & candidate = mTracks[candidates[r]];
-		cv::Point2f origin = candidate.observations.front().position;
+		tPoint origin = candidate.observations.front().position;
 		for (int c = 0; c < cols; c++) {
 			const Track & lost = mTracks[lostSlots[c]];
-			cv::Point2f last = lost.observations.empty() ? cv::Point2f((float)lost.x(0), (float)lost.x(1)) : lost.observations.back().position;
+			tPoint last = lost.observations.empty() ? StatePoint(lost.x, 0) : lost.observations.back().position;
 			double d = cv::norm(origin - last);
 			double value = d;
 			if (p.sizeWeight > 0 && candidate.logSizeVariance > 0 && lost.logSizeVariance > 0) {
@@ -330,6 +371,7 @@ void THISCLASS::PromoteConfirmedTracks() {
 
 // --- Main update ---------------------------------------------------------------
 
+template <int D>
 std::vector<int> THISCLASS::Update(int frameNumber, const std::vector<Detection> & detections) {
 	const Parameters & p = mParameters;
 	mFrameCount++;
@@ -439,7 +481,8 @@ std::vector<int> THISCLASS::Update(int frameNumber, const std::vector<Detection>
 	return result;
 }
 
-std::vector<THISCLASS::TrackInfo> THISCLASS::GetTracks() const {
+template <int D>
+std::vector<typename THISCLASS::TrackInfo> THISCLASS::GetTracks() const {
 	std::vector<TrackInfo> result;
 	result.reserve(mTracks.size());
 	for (auto & entry : mTracks) {
@@ -447,10 +490,11 @@ std::vector<THISCLASS::TrackInfo> THISCLASS::GetTracks() const {
 		TrackInfo info;
 		info.id = track.id;
 		info.state = track.state;
-		info.position = cv::Point2f((float)track.x(0), (float)track.x(1));
-		info.velocity = cv::Point2f((float)track.x(2), (float)track.x(3));
+		info.position = StatePoint(track.x, 0);
+		info.velocity = StatePoint(track.x, D);
 		info.observation = track.observations.empty() ? info.position : track.observations.back().position;
-		info.positionCovariance = cv::Matx22d(track.P(0, 0), track.P(0, 1), track.P(1, 0), track.P(1, 1));
+		for (int i = 0; i < D; i++)
+			for (int j = 0; j < D; j++) info.positionCovariance(i, j) = track.P(i, j);
 		// Apparent size s ~ 1 / (distance to the camera), so (h - h_lowest) / (D - h_lowest) = 1 - s_lowest / s
 		info.size = track.logSizeVariance > 0 ? (float)std::exp(track.logSize) : 0.0f;
 		info.relativeHeight = track.logSizeVariance > 0 ? (float)(1.0 - std::exp(track.minLogSize - track.logSize)) : 0.0f;
@@ -461,3 +505,7 @@ std::vector<THISCLASS::TrackInfo> THISCLASS::GetTracks() const {
 	}
 	return result;
 }
+
+// The two instantiations used by SwisTrack
+template class MultiObjectTrackerT<2>;
+template class MultiObjectTrackerT<3>;

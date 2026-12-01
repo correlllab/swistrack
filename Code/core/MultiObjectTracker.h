@@ -26,10 +26,30 @@
 	   likely. This separates objects that cross at different heights. The filtered size also gives a
 	   relative height estimate.
 
+	The tracker works in D dimensions: MultiObjectTracker (D = 2) tracks image positions [px],
+	MultiObjectTracker3D (D = 3) tracks world positions, e.g. triangulated from several cameras.
+
 	This class has no GUI or SwisTrack core dependencies, so it can be unit-tested and reused.
 */
-class MultiObjectTracker {
+template <int D> struct MultiObjectTrackerPoint;
+
+template <> struct MultiObjectTrackerPoint<2> {
+	typedef cv::Point2f type;
+	static double Get(const type & p, int i) { return i == 0 ? p.x : p.y; }
+	static type Make(const double * v) { return type((float)v[0], (float)v[1]); }
+};
+
+template <> struct MultiObjectTrackerPoint<3> {
+	typedef cv::Point3f type;
+	static double Get(const type & p, int i) { return i == 0 ? p.x : (i == 1 ? p.y : p.z); }
+	static type Make(const double * v) { return type((float)v[0], (float)v[1], (float)v[2]); }
+};
+
+template <int D> class MultiObjectTrackerT {
 public:
+	typedef typename MultiObjectTrackerPoint<D>::type tPoint;	//!< cv::Point2f or cv::Point3f
+
+
 	//! Configuration.
 	struct Parameters {
 		double processNoise;				//!< Standard deviation of the (white) acceleration noise [px/frame^2].
@@ -37,7 +57,7 @@ public:
 		double initialVelocityStd;			//!< Standard deviation of the velocity of a new track [px/frame].
 		double maxDistance;					//!< Euclidean gate: max. distance between prediction and detection [px].
 		bool useMahalanobis;				//!< Gate and score with the Mahalanobis distance of the Kalman innovation (otherwise Euclidean only).
-		double mahalanobisGate;				//!< Chi-square (2 DOF) gate on the squared Mahalanobis distance (13.8 = 99.9%).
+		double mahalanobisGate;				//!< Chi-square (D DOF) gate on the squared Mahalanobis distance (99.9%: 13.8 for 2D, 16.3 for 3D).
 		float highScoreThreshold;			//!< Detections with score >= this are "high" (ByteTrack first stage).
 		float lowScoreThreshold;			//!< Detections with score < this are ignored; [low, high) are used in the second stage.
 		float newTrackScoreThreshold;		//!< Min. score of an unmatched detection to start a new track.
@@ -60,12 +80,12 @@ public:
 
 	//! A detection fed into the tracker.
 	struct Detection {
-		cv::Point2f position;		//!< Position [px].
+		tPoint position;			//!< Position [px, or world units].
 		float score;				//!< Confidence in [0, 1].
 		int id;						//!< Known identity (>= 0), or -1.
 		float size;					//!< Apparent size (e.g. square root of the area) [px], or 0 if unknown.
 		Detection(): position(), score(1.0f), id(-1), size(0.0f) {}
-		Detection(cv::Point2f position, float score = 1.0f, int id = -1, float size = 0.0f): position(position), score(score), id(id), size(size) {}
+		Detection(tPoint position, float score = 1.0f, int id = -1, float size = 0.0f): position(position), score(score), id(id), size(size) {}
 	};
 
 	//! Track life cycle state.
@@ -79,10 +99,10 @@ public:
 	struct TrackInfo {
 		int id;
 		TrackState state;
-		cv::Point2f position;		//!< Filtered position [px].
-		cv::Point2f velocity;		//!< Filtered velocity [px/frame].
-		cv::Point2f observation;	//!< Last associated detection [px].
-		cv::Matx22d positionCovariance;
+		tPoint position;			//!< Filtered position.
+		tPoint velocity;			//!< Filtered velocity [per frame].
+		tPoint observation;			//!< Last associated detection.
+		cv::Matx<double, D, D> positionCovariance;
 		float size;					//!< Filtered apparent size [px], or 0 if unknown.
 		float relativeHeight;		//!< Height above the lowest level this object was seen at, as a fraction of its distance to the camera (0 if unknown).
 		int hits;					//!< Number of associated detections.
@@ -90,7 +110,7 @@ public:
 		int detectionIndex;			//!< Index of the detection associated in the current frame, or -1.
 	};
 
-	MultiObjectTracker();
+	MultiObjectTrackerT();
 
 	//! Sets the configuration (can be called at any time).
 	void SetParameters(const Parameters & parameters);
@@ -113,18 +133,19 @@ public:
 	int GetFrameCount() const { return mFrameCount; }
 
 private:
-	typedef cv::Matx<double, 4, 1> tState;
-	typedef cv::Matx<double, 4, 4> tCovariance;
+	typedef cv::Matx<double, 2 * D, 1> tState;
+	typedef cv::Matx<double, 2 * D, 2 * D> tCovariance;
+	typedef MultiObjectTrackerPoint<D> P;
 
 	struct Observation {
 		int frameNumber;
-		cv::Point2f position;
+		tPoint position;
 	};
 
 	struct Track {
 		int id;
 		TrackState state;
-		tState x;							//!< [x, y, vx, vy]
+		tState x;							//!< [position (D), velocity (D)]
 		tCovariance P;
 		int lastFrame;						//!< Frame the filter state refers to.
 		int hits;
@@ -146,8 +167,9 @@ private:
 
 	// Kalman filter
 	void Predict(Track & track, int frameNumber) const;
-	void Correct(Track & track, cv::Point2f z) const;
-	void Initiate(Track & track, cv::Point2f z, int frameNumber) const;
+	void Correct(Track & track, tPoint z) const;
+	void Initiate(Track & track, tPoint z, int frameNumber) const;
+	static tPoint StatePoint(const tState & x, int offset);	//!< Position (offset 0) or velocity (offset D) from a state.
 	tCovariance ProcessNoise(double dt) const;
 	void CorrectSize(Track & track, float size) const;
 	double SizeDistance2(const Track & track, float size) const;	//!< Squared normalized size innovation (0 if unknown).
@@ -169,5 +191,8 @@ private:
 	static const int sTemporaryIDBase = 1 << 28;	//!< Temporary IDs of unconfirmed tracks (known number of objects).
 	int NumberOfIdentities() const;
 };
+
+typedef MultiObjectTrackerT<2> MultiObjectTracker;		//!< Tracks image positions.
+typedef MultiObjectTrackerT<3> MultiObjectTracker3D;	//!< Tracks 3D (world) positions.
 
 #endif

@@ -229,6 +229,28 @@ static void TestSizeCue() {
 		"size: filtered size %.2f, relative height %.3f (expected 12.5, 0.2)", tracks.empty() ? 0.0f : tracks[0].size, tracks.empty() ? 0.0f : tracks[0].relativeHeight);
 }
 
+// 3D: two objects pass through the same (x, y) at different heights. In the top view, they would merge;
+// in 3D, they never come close, so the identities are kept.
+static void TestTracker3D() {
+	MultiObjectTracker3D tracker;
+	int idA = -1, idB = -1;
+	for (int f = 0; f < 60; f++) {
+		float t = (float)f;
+		cv::Point3f a(t, 30, 5), b(60 - t, 30, 15);
+		std::vector<MultiObjectTracker3D::Detection> detections = {MultiObjectTracker3D::Detection(a), MultiObjectTracker3D::Detection(b)};
+		std::vector<int> ids = tracker.Update(f, detections);
+		if (f == 5) {
+			idA = ids[0];
+			idB = ids[1];
+		}
+		if (f > 5) CHECK(ids[0] == idA && ids[1] == idB && idA != idB, "3D: identities (%d, %d) at frame %d, expected (%d, %d)", ids[0], ids[1], f, idA, idB);
+	}
+	auto tracks = tracker.GetTracks();
+	CHECK(tracks.size() == 2, "3D: %zu tracks", tracks.size());
+	for (auto & track : tracks)
+		CHECK(std::abs(std::abs(track.velocity.x) - 1.0f) < 0.05f && std::abs(track.velocity.z) < 0.05f, "3D: velocity (%.2f, %.2f, %.2f)", track.velocity.x, track.velocity.y, track.velocity.z);
+}
+
 int main() {
 	TestCrossing();
 	TestOcclusion();
@@ -238,6 +260,7 @@ int main() {
 	TestDetectionIDs();
 	TestFrameGaps();
 	TestSizeCue();
+	TestTracker3D();
 	int switches = 0, ambiguous = 0;
 	for (unsigned int seed = 1; seed <= 10; seed++) TestRandomWalk(seed, switches, ambiguous);
 	std::printf("random walk (10 x 20 objects x 500 frames): %d ID switches, %d of them with another object closer than 3 px\n", switches, ambiguous);
