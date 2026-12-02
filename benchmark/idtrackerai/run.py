@@ -65,19 +65,30 @@ for name in names:
     out, seconds = run_swistrack(folder, info)
     r["SwisTrack"] = evaluate(gt, os.path.join(out, "tracks.csv"), length)
     r["SwisTrack"]["fps"] = info["frames"] / seconds
+    r["SwisTrack"]["seconds"] = seconds
     reid = ["--distance", f"{length:.0f}"]
+    start = time.time()
     subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles.csv"), os.path.join(out, "tracks.csv"),
                     "--out", os.path.join(out, "tracks_reid.csv")] + reid, check=True, stderr=subprocess.DEVNULL)
     r["SwisTrack + identity recovery"] = evaluate(gt, os.path.join(out, "tracks_reid.csv"), length)
+    r["SwisTrack + identity recovery"]["seconds"] = seconds + time.time() - start
     if identity_python:
-        subprocess.run([identity_python, train_identity, os.path.join(folder, "video.avi"), os.path.join(out, "particles.csv"),
-                        os.path.join(out, "tracks.csv"), "--animals", str(info["animals"]), "--distance", f"{length:.0f}",
-                        "--out", os.path.join(out, "identity.onnx"), "--particles-out", os.path.join(out, "particles_identity.csv")],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles_identity.csv"), os.path.join(out, "tracks.csv"),
-                        "--out", os.path.join(out, "tracks_reid_network.csv")] + reid, check=True, stderr=subprocess.DEVNULL)
-        reliable = json.load(open(os.path.join(out, "identity.onnx.json")))["reliable"]
-        r["SwisTrack + identity network" + ("" if reliable else " (failed self-check)")] = evaluate(gt, os.path.join(out, "tracks_reid_network.csv"), length)
+        # The network needs a run of frames in which all animals are alone; without one, train_identity.py fails and
+        # the network is not used
+        start = time.time()
+        trained = subprocess.run([identity_python, train_identity, os.path.join(folder, "video.avi"), os.path.join(out, "particles.csv"),
+                                  os.path.join(out, "tracks.csv"), "--animals", str(info["animals"]), "--distance", f"{length:.0f}",
+                                  "--out", os.path.join(out, "identity.onnx"), "--particles-out", os.path.join(out, "particles_identity.csv")],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if trained:
+            subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles_identity.csv"), os.path.join(out, "tracks.csv"),
+                            "--out", os.path.join(out, "tracks_reid_network.csv")] + reid, check=True, stderr=subprocess.DEVNULL)
+            reliable = json.load(open(os.path.join(out, "identity.onnx.json")))["reliable"]
+            label = "SwisTrack + identity network" + ("" if reliable else " (failed self-check)")
+            r[label] = evaluate(gt, os.path.join(out, "tracks_reid_network.csv"), length)
+            r[label]["seconds"] = seconds + time.time() - start
+        else:
+            r["SwisTrack + identity network (no frames with all animals alone)"] = dict(r["SwisTrack + identity recovery"])
     for label, m in r.items():
         if label != "info":
             print(f"{name} ({info['animals']} animals, {info['frames']} frames)  {label:45s} IDF1 {m['IDF1']:.3f}  MOTA {m['MOTA']:.3f}  ID switches {m['IDSW']}"
