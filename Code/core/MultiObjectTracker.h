@@ -120,6 +120,14 @@ public:
 	//! Removes all tracks and restarts ID numbering.
 	void Reset();
 
+	//! Moves all tracks with the camera (camera-motion compensation; 2D only, ignored in 3D).
+	/*!
+		motion maps image coordinates of the previous frame to the current frame (e.g. from CameraMotionEstimator).
+		Call it before Update() for the current frame. Positions, velocities, their covariances, the recent
+		observations and the apparent sizes (zoom) are transformed.
+	*/
+	void ApplyCameraMotion(const cv::Matx23d & motion);
+
 	//! Processes the detections of one frame. Frame numbers must increase (gaps are allowed).
 	/*!
 		Returns, for each detection, the ID of the confirmed track it was associated with, or -1.

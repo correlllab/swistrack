@@ -38,6 +38,41 @@ void THISCLASS::Reset() {
 	mLastFrameNumber = 0;
 }
 
+template <int D>
+void THISCLASS::ApplyCameraMotion(const cv::Matx23d & m) {
+	if (D != 2) return;
+	// T applies the linear part to position and velocity; the translation moves positions only
+	tCovariance T = tCovariance::eye();
+	for (int b = 0; b < 2; b++)
+		for (int i = 0; i < 2; i++)
+			for (int j = 0; j < 2; j++) T(b * D + i, b * D + j) = m(i, j);
+	auto moveState = [&](tState & x, tCovariance & P) {
+		x = T * x;
+		x(0) += m(0, 2);
+		x(1) += m(1, 2);
+		P = T * P * T.t();
+	};
+	const double det = m(0, 0) * m(1, 1) - m(0, 1) * m(1, 0);
+	const double logScale = det > 0 ? 0.5 * std::log(det) : 0;
+	for (auto & entry : mTracks) {
+		Track & track = entry.second;
+		moveState(track.x, track.P);
+		moveState(track.xAtLastObservation, track.PAtLastObservation);
+		for (auto & observation : track.observations) {
+			const double x = P::Get(observation.position, 0), y = P::Get(observation.position, 1);
+			double v[D];
+			for (int i = 0; i < D; i++) v[i] = P::Get(observation.position, i);
+			v[0] = m(0, 0) * x + m(0, 1) * y + m(0, 2);
+			v[1] = m(1, 0) * x + m(1, 1) * y + m(1, 2);
+			observation.position = P::Make(v);
+		}
+		if (track.logSizeVariance > 0) {
+			track.logSize += logScale;
+			track.minLogSize += logScale;
+		}
+	}
+}
+
 // --- Kalman filter (constant velocity, white acceleration noise) ------------
 
 template <int D>
