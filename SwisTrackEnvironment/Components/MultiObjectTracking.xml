@@ -157,6 +157,15 @@
 			<onchange>reload</onchange>
 		</parameter>
 
+		<title>Moving camera</title>
+		<label>If the camera pans, tilts or zooms (hand-held cameras, drones, pan-tilt heads), the tracks move with the image. With camera-motion compensation, the motion of the background between frames is measured (optical flow of corner features, ignoring the detected objects) and the tracks are moved with it before they are matched to the detections.</label>
+		<parameter type="checkbox">
+			<name>CompensateCameraMotion</name>
+			<label>Compensate camera motion</label>
+			<default>0</default>
+			<onchange>reload</onchange>
+		</parameter>
+
 		<title>Identity recovery (appearance)</title>
 		<label>When animals touch or cross, the tracker can swap their identities, and every swap lasts until the end of the video. With identity recovery, each identity learns the appearance of its animal (size, length, width, and intensity after background subtraction) while it is alone. After an encounter, the identities are swapped back if the appearance of the animals clearly fits better. The decision is taken a lag after the encounter, so wrong identities are output for up to this many frames (swistrack-reid corrects the output files from the end of the encounter). Needs particles with appearance (BlobDetectionSplitting).</label>
 		<parameter type="checkbox">

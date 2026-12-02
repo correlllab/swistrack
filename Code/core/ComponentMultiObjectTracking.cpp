@@ -10,7 +10,7 @@
 
 THISCLASS::ComponentMultiObjectTracking(SwisTrackCore * stc):
 	Component(stc, wxT("MultiObjectTracking")),
-	mTracker(), mMaxNumberOfPoints(100), mOutputFilteredPositions(true), mRecovery(), mRecoverIdentities(false),
+	mTracker(), mMaxNumberOfPoints(100), mOutputFilteredPositions(true), mRecovery(), mRecoverIdentities(false), mCompensateCameraMotion(false), mCameraMotion(),
 	mTracks(), mTentativeTracks(),
 	mDisplayOutput(wxT("Output"), wxT("Tracking")) {
 
@@ -32,6 +32,7 @@ THISCLASS::~ComponentMultiObjectTracking() {
 void THISCLASS::OnStart() {
 	mTracker.Reset();
 	mRecovery.Reset();
+	mCameraMotion.Reset();
 	mTracks.clear();
 	mTentativeTracks.clear();
 	OnReloadConfiguration();
@@ -99,6 +100,9 @@ void THISCLASS::OnReloadConfiguration() {
 			AddWarning(wxString::Format(wxT("The identity model failed its self-check (%.0f%%): using size, shape and intensity instead."), 100 * mClassifier.GetConsistency()));
 	}
 
+	mCompensateCameraMotion = GetConfigurationBool(wxT("CompensateCameraMotion"), false);
+	if (! mCompensateCameraMotion) mCameraMotion.Reset();
+
 	mMaxNumberOfPoints = (unsigned int)std::max(1, GetConfigurationInt(wxT("MaxNumberOfPoints"), 100));
 	mOutputFilteredPositions = GetConfigurationBool(wxT("OutputFilteredPositions"), true);
 }
@@ -109,6 +113,21 @@ void THISCLASS::OnStep() {
 	if (! particles) {
 		AddError(wxT("No particles."));
 		return;
+	}
+
+	// Camera-motion compensation: move the tracks with the background (the detected objects are not used for this)
+	if (mCompensateCameraMotion) {
+		std::vector<cv::Rect2f> objects;
+		objects.reserve(particles->size());
+		for (auto & particle : *particles) {
+			if (particle.mBoundingBox.area() > 0) objects.push_back(particle.mBoundingBox);
+			else if (particle.mArea > 0) {
+				const float r = std::sqrt(particle.mArea);
+				objects.push_back(cv::Rect2f(particle.mCenter.x - r, particle.mCenter.y - r, 2 * r, 2 * r));
+			}
+		}
+		cv::Matx23d motion;
+		if (mCameraMotion.Process(mCore->mDataStructureInput.mImage, objects, motion)) mTracker.ApplyCameraMotion(motion);
 	}
 
 	// Run the tracker
