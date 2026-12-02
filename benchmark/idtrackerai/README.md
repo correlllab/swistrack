@@ -2,7 +2,7 @@
 
 Evaluates SwisTrack on the benchmark of idtracker.ai 6 (J. Torrents, T. Costa, G. G. de Polavieja, *New idtracker.ai:
 rethinking multi-animal tracking as a representation learning problem to increase accuracy and reduce tracking times*,
-eLife 2025): 33 ten-minute videos of 2 to 100 zebrafish, *Drosophila* or mice in laboratory arenas, with identities
+eLife 2026): 33 ten-minute videos of 2 to 100 zebrafish, *Drosophila* or mice in laboratory arenas, with identities
 validated by people. The data are in the public [Google Drive repository](https://idtracker.ai/) linked from the
 idtracker.ai web site.
 
