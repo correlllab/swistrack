@@ -4,8 +4,9 @@
 Usage: python run.py BUILD_DIR WORK_DIR [drosophila_10 ...] [--identity-python PYTHON]    (requires numpy, opencv-python)
 
 Scoring follows Torrents et al. (2025): IDF1 with a match distance of one body length, all frames including crossings.
-With --identity-python (a Python with torch, onnx and scipy), identity recovery is also scored with an identity network
-trained by Code/tools/train_identity.py.
+With --identity-python (a Python with torch, onnx, scipy and scikit-learn), identity recovery is also scored with an
+identity network trained by Code/tools/train_identity.py, and with contrastive identity learning
+(Code/tools/contrastive_identity.py).
 """
 import json, os, subprocess, sys, time
 
@@ -16,7 +17,9 @@ if "--identity-python" in arguments:
     identity_python = arguments[k + 1]
     del arguments[k:k + 2]
 build, work = os.path.abspath(arguments[0]), os.path.abspath(arguments[1])
-train_identity = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Code", "tools", "train_identity.py")
+tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Code", "tools")
+train_identity = os.path.join(tools, "train_identity.py")
+contrastive_identity = os.path.join(tools, "contrastive_identity.py")
 names = arguments[2:] or sorted(n for n in os.listdir(work) if os.path.exists(os.path.join(work, n, "info.json")))
 
 
@@ -89,6 +92,21 @@ for name in names:
             r[label]["seconds"] = seconds + time.time() - start
         else:
             r["SwisTrack + identity network (no frames with all animals alone)"] = dict(r["SwisTrack + identity recovery"])
+        # Contrastive identity learning: global assignment if its self-check passes, otherwise identity recovery with
+        # the learned embedding as appearance
+        start = time.time()
+        subprocess.run([identity_python, contrastive_identity, os.path.join(folder, "video.avi"), os.path.join(out, "particles.csv"),
+                        os.path.join(out, "tracks.csv"), "--animals", str(info["animals"]), "--distance", f"{length:.0f}",
+                        "--particles-out", os.path.join(out, "particles_contrastive.csv"), "--tracks-out", os.path.join(out, "tracks_contrastive.csv"),
+                        "--json", os.path.join(out, "contrastive.json")], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if json.load(open(os.path.join(out, "contrastive.json")))["global"]:
+            label = "SwisTrack + contrastive identity (global)"
+        else:
+            label = "SwisTrack + contrastive identity (identity recovery)"
+            subprocess.run([os.path.join(build, "swistrack-reid"), os.path.join(out, "particles_contrastive.csv"), os.path.join(out, "tracks.csv"),
+                            "--out", os.path.join(out, "tracks_contrastive.csv")] + reid, check=True, stderr=subprocess.DEVNULL)
+        r[label] = evaluate(gt, os.path.join(out, "tracks_contrastive.csv"), length)
+        r[label]["seconds"] = seconds + time.time() - start
     for label, m in r.items():
         if label != "info":
             print(f"{name} ({info['animals']} animals, {info['frames']} frames)  {label:45s} IDF1 {m['IDF1']:.3f}  MOTA {m['MOTA']:.3f}  ID switches {m['IDSW']}"
