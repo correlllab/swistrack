@@ -86,7 +86,7 @@ on mice and 99.2% on zebrafish, compared with 99.9%, 99.3% and 99.99% for idtrac
 TRex (before it: 99.9%, 99.0% and 95.2%). It scores at least 99% on 19 of the 29 videos and never lowered the IDF1 of the
 previous identity correction by more than 0.05 points. Groups of 80 to 100 zebrafish remain hard (82.6% to 97.3%), as
 does one video of two mice that cluster (86.5%). Motion tracking alone processes the videos in 0.11 to 0.55 times their
-duration and works live. Identity learning adds about 2 minutes per video (13 to 17 minutes for the mice, whose crops
+duration and works live. Identity learning adds about 2 minutes per video (8 to 17 minutes for the mice, whose crops
 are large), so on these short clips the corrected result takes 2.4 to 23 times the clip's duration; idtracker.ai 6
 needs 0.14 to 3.8 times and TRex 0.28 to 13 times the duration of the whole videos on the GPU workstation.
 
