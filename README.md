@@ -158,7 +158,7 @@ A pipeline is an XML file (`*.swistrack`) that lists components in order, each w
 | Tracking | `MultiObjectTracking`: Kalman filter, optimal assignment, [ByteTrack](https://arxiv.org/abs/2110.06864) and [OC-SORT](https://arxiv.org/abs/2203.14360) association, known number of objects, apparent-size cue, identity recovery (optionally with an identity network). `NearestNeighborTracking` (classic) |
 | Calibration | `CalibrationLinear`, `CalibrationTSAI` (pixels to world coordinates) |
 | Output | `OutputTracksCSV`, `OutputParticlesToFile` (detections with track IDs and appearance), `OutputTracksToFiles`, video and image outputs |
-| Tools | `swistrack-3d` (multi-camera 3D tracking), `swistrack-reid` (corrects identity swaps in a tracks file), `Code/tools/train_identity.py` (identity network), `swistrack-eval` (MOTA, IDF1, HOTA), `swistrack-synth` (synthetic videos with ground truth) |
+| Tools | `swistrack-3d` (multi-camera 3D tracking), `swistrack-reid` (corrects identity swaps in a tracks file), `Code/tools/train_identity.py` (identity network), `Code/tools/contrastive_identity.py` (contrastive identity learning), `swistrack-eval` (MOTA, IDF1, HOTA), `swistrack-synth` (synthetic videos with ground truth) |
 
 ### Choosing a solution
 
@@ -166,7 +166,7 @@ A pipeline is an XML file (`*.swistrack`) that lists components in order, each w
 - **Touching animals.** Use `BlobDetectionSplitting` (it learns the size of one animal and splits larger blobs).
 - **Fixed group size.** Set `MaxNumberOfTracks` to the number of animals and enable `FixedNumberOfObjects`: lost animals are re-identified instead of getting new IDs.
 - **Animals at different depths, one top-down camera.** Set `SizeWeight` of `MultiObjectTracking` (0.5 is a good start).
-- **Identities over long videos.** Enable `IdentityRecovery` in `MultiObjectTracking` (live, decisions 120 frames after an encounter), or write the particles with `OutputParticlesToFile` after `MultiObjectTracking` and correct the tracks afterwards with `swistrack-reid`. For animals that look alike, train an identity network (below).
+- **Identities over long videos.** Enable `IdentityRecovery` in `MultiObjectTracking` (live, decisions 120 frames after an encounter), or write the particles with `OutputParticlesToFile` after `MultiObjectTracking` and correct the tracks afterwards with `swistrack-reid`. For animals that look alike, learn their appearance with an identity network or, in large groups, with contrastive identity learning (below).
 - **Several cameras.** Run one pipeline per camera ending with `OutputParticlesToFile`, calibrate the cameras, and combine them with `swistrack-3d` (below).
 
 #### Identity network
@@ -178,6 +178,24 @@ swistrack-reid particles_identity.csv testing/tracks.csv --out tracks_reid.csv
 ```
 
 It needs Python with `torch`, `onnx`, `scipy` and `opencv-python`, and the particles and tracks of a run without identity recovery. It learns from crops of animals that are alone, rotated to point in their direction of motion, without manual labels: in frames in which all N animals are alone, the N tracks are N different animals. It trains on the longest run of such frames, adds further runs that it labels confidently, and retrains. A self-check on the remaining runs decides whether the network is reliable; if it is not (too few frames with all animals alone, for example in short videos), it is not used. Select `identity.onnx` as `IdentityModel` in `MultiObjectTracking` to use it live.
+
+#### Contrastive identity learning (large groups)
+
+```sh
+python Code/tools/contrastive_identity.py video.avi testing/particles.csv testing/tracks.csv --animals 60 --distance 60 \
+       --particles-out particles_contrastive.csv --tracks-out tracks_contrastive.csv
+# if tracks_contrastive.csv.json says "global": 0:
+swistrack-reid particles_contrastive.csv testing/tracks.csv --distance 60 --out tracks_contrastive.csv
+```
+
+The identity network needs frames in which all animals are alone, which large groups rarely have. This tool, which
+needs `scikit-learn` in addition, does not: like idtracker.ai 6, it learns an embedding of the animals' appearance in
+which two crops of the same tracklet (a run of frames in which a track is alone) are close and two crops of tracklets
+that are alone in the same frame (different animals) are far apart. A self-check without ground truth measures how often
+different animals fall into the same cluster of the embedding. If this is rare, identities are assigned globally from
+the clusters (`--tracks-out`); otherwise the embedding is used as appearance for `swistrack-reid`, which only changes
+identities after encounters when the appearance clearly favours it. Training takes about 2 minutes (3,000 steps) on a
+laptop GPU, longer for large crops.
 
 #### Multi-camera 3D tracking
 
