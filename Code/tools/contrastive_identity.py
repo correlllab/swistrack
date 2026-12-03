@@ -3,16 +3,19 @@
 train_identity.py needs a run of frames in which all N animals are alone, which large groups rarely have. This tool
 needs none. Its training data are crops of animals that are alone (no other track within --distance, blob not split),
 rotated so that the animal points to the right, grouped into tracklets: runs of consecutive frames in which a track is
-alone, which belong to one animal. A small network learns an embedding in which two crops of the same tracklet are
-close (same animal), and two crops of tracklets that are alone in the same frame are far apart (different animals). No
-labels are needed.
+alone, which belong to one animal. A small network learns an embedding in which each crop is closer to another crop
+of its tracklet (same animal) than to the crops of the other tracklets alone in the same frame (different animals;
+InfoNCE loss within each frame). No labels are needed.
 
-The tracklets' mean embeddings are clustered into N identities (k-means). A self-check without ground truth measures
-how often two tracklets that are alone in the same frame (different animals) fall into the same cluster, relative to
+The tracklets' mean embeddings are clustered into N identities (k-means), starting from the tracklets alone in the
+frame with the most of them, which are certainly different animals. A self-check without ground truth measures how
+often two tracklets that are alone in the same frame (different animals) fall into the same cluster, relative to
 chance (1/N):
-- If this is rare (below --max-conflict), the embedding tells the animals apart, and identities are assigned globally:
-  each tracklet, most confident first, takes the most likely identity that no coexisting part of another track has
-  taken. The result is written to --tracks-out.
+- If this is rare (below --max-conflict), the embedding tells the animals apart, and identities are assigned globally.
+  The evidence of each tracklet is smoothed along its track (a track rarely changes animal between two tracklets);
+  then each tracklet, most confident first, takes the most likely identity that no coexisting part of another track
+  has taken. The identities' centres are then re-estimated from the tracklets assigned to them, and the assignment
+  repeated (--refine), which corrects clusters that mixed up similar animals. The result is written to --tracks-out.
 - Otherwise, the embedding is only used as appearance for swistrack-reid (--particles-out), which changes identities
   after encounters only when the appearance clearly favours it.
 
@@ -38,9 +41,12 @@ parser.add_argument("--particles-out", help="particles with the embedding as app
 parser.add_argument("--tracks-out", help="tracks with globally assigned identities (written if the self-check passes)")
 parser.add_argument("--json", help="decision and self-check (default: TRACKS_OUT.json or PARTICLES_OUT.json)")
 parser.add_argument("--steps", type=int, default=3000, help="training steps (default 3000)")
-parser.add_argument("--batch", type=int, default=128, help="pairs of each kind per step (default 128)")
+parser.add_argument("--batch", type=int, default=256, help="crops per step (default 256)")
 parser.add_argument("--dimension", type=int, default=16, help="embedding dimension (default 16)")
-parser.add_argument("--margin", type=float, default=1.0, help="min. distance of different animals in the embedding (default 1)")
+parser.add_argument("--temperature", type=float, default=0.1, help="temperature of the contrastive loss (default 0.1)")
+parser.add_argument("--change", type=float, default=1e-3,
+                    help="prior probability that a track changes animal between two tracklets, for global assignment (default 1e-3)")
+parser.add_argument("--refine", type=int, default=3, help="rounds of global assignment that re-estimate the identities' centres (default 3)")
 parser.add_argument("--min-tracklet", type=int, default=3, help="min. length of the tracklets used for training [frames] (default 3)")
 parser.add_argument("--max-conflict", type=float, default=0.05,
                     help="max. rate of different animals in the same cluster, relative to chance, for global assignment (default 0.05)")
@@ -170,22 +176,20 @@ def augment(x):  # as in train_identity.py
 net = EmbeddingNet(args.dimension).to(device)
 optimizer = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-4)
 schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 3e-3, total_steps=args.steps)
-B, weights = args.batch, L[good] / L[good].sum()
 for step in range(args.steps):
-    # Same animal: two crops of a tracklet (long tracklets more often). Different animals: crops of two tracklets
-    # that are alone in the same frame.
-    js = random.choice(good, B, p=weights)
-    a = [random.choice(tracklets[j][3]) for j in js]
-    b = [random.choice(tracklets[j][3]) for j in js]
-    na, nb = [], []
-    for f in random.choice(pair_frames, B):
-        i, k = random.choice(in_frame[f], 2, replace=False)
-        na.append(random.choice(tracklets[of[i]][3]))
-        nb.append(random.choice(tracklets[of[k]][3]))
-    e = net(augment(torch.tensor(normalize(crops[np.array(a + b + na + nb)]))[:, None].to(device)))
-    same = (e[:B] - e[B:2 * B]).pow(2).sum(1)
-    different = (e[2 * B:3 * B] - e[3 * B:]).pow(2).sum(1).clamp_min(1e-9).sqrt()
-    loss = same.mean() + F.relu(args.margin - different).pow(2).mean()
+    # Each step takes frames, and in each frame up to 16 tracklets that are alone in it (different animals), with two
+    # crops of each (same animal). Each crop must pick out its partner among the crops of its frame (InfoNCE).
+    index, group = [], []
+    while len(index) < args.batch:
+        f = pair_frames[random.integers(len(pair_frames))]
+        for i in random.choice(in_frame[f], min(len(in_frame[f]), 16), replace=False):
+            index += list(random.choice(tracklets[of[i]][3], 2))
+            group += [f, f]
+    e = net(augment(torch.tensor(normalize(crops[np.array(index)]))[:, None].to(device)))
+    group = torch.tensor(group, device=device)
+    exclude = (group[:, None] != group[None]) | torch.eye(len(index), dtype=torch.bool, device=device)
+    similarity = (e @ e.T / args.temperature).masked_fill(exclude, -1e9)
+    loss = F.cross_entropy(similarity, torch.arange(len(index), device=device) ^ 1)  # the partner of crop 2k is 2k + 1
     optimizer.zero_grad()
     loss.backward()
     optimizer.step()
@@ -208,13 +212,18 @@ if args.particles_out:
 from sklearn.cluster import KMeans
 mean = np.array([E[t[3]].mean(0) for t in tracklets])
 mean /= np.linalg.norm(mean, axis=1, keepdims=True)
-kmeans = KMeans(N, n_init=10, random_state=args.seed).fit(mean[good], sample_weight=L[good])
+# Initial centres: the tracklets alone in the frame with the most of them (certainly different animals), then
+# repeatedly the (longer) tracklet farthest from all centres, until there are N
+seed_frame = max(in_frame, key=lambda f: (len(in_frame[f]), sum(min(L[of[i]], 50) for i in in_frame[f])))
+centres = [mean[of[i]] for i in in_frame[seed_frame]][:N]
+candidates = good[L[good] >= np.median(L[good])]
+while len(centres) < N:
+    centres.append(mean[candidates[((mean[candidates][:, None] - np.array(centres)[None]) ** 2).sum(2).min(1).argmax()]])
+kmeans = KMeans(N, init=np.array(centres), n_init=1).fit(mean[good], sample_weight=L[good])
 cluster = kmeans.predict(mean)
 same = total = 0
-pairs_by_frame = collections.defaultdict(list)
-for i, j in enumerate(of): pairs_by_frame[frame[i]].append(cluster[j])
-for f, cs in pairs_by_frame.items():
-    n = len(cs)
+for f, crops_alone in in_frame.items():
+    cs, n = [cluster[of[i]] for i in crops_alone], len(crops_alone)
     same += sum(c * (c - 1) / 2 for c in collections.Counter(cs).values())
     total += n * (n - 1) / 2
 conflict = (same / total) * N if total else 1.0
@@ -224,33 +233,60 @@ print(f"Self-check: tracklets of different animals in the same cluster at {confl
 
 # --- Global assignment ---
 if use_global and args.tracks_out:
-    C = kmeans.cluster_centers_ / np.linalg.norm(kmeans.cluster_centers_, axis=1, keepdims=True)
-    logits = -((E[:, None, :] - C[None]) ** 2).sum(2) / 0.05
-    logp = logits - np.logaddexp.reduce(logits, axis=1, keepdims=True)
-    score = np.array([logp[t[3]].sum(0) for t in tracklets])  # tracklet x identity
+    by_track = collections.defaultdict(list)
+    for j, t in enumerate(tracklets): by_track[t[0]].append(j)
+    for js in by_track.values(): js.sort(key=lambda j: tracklets[j][1])
     # each tracklet stands for its track from halfway through the gap before it to halfway through the gap after it
     frames_of = collections.defaultdict(list)
     for r in track_rows: frames_of[int(r["id"])].append(int(r["frame"]))
-    by_track = collections.defaultdict(list)
-    for j, t in enumerate(tracklets): by_track[t[0]].append(j)
     span = {}
     for t, js in by_track.items():
-        js.sort(key=lambda j: tracklets[j][1])
         fr = sorted(frames_of[t])
         for n, j in enumerate(js):
             lo = fr[0] if n == 0 else (tracklets[js[n - 1]][2] + tracklets[j][1]) // 2 + 1
             hi = fr[-1] if n == len(js) - 1 else (tracklets[j][2] + tracklets[js[n + 1]][1]) // 2
             span[j] = (lo, hi)
-    sorted_scores = np.sort(score, axis=1)
-    identity = np.full(len(tracklets), -1)
-    taken = [[] for _ in range(N)]
-    for j in np.argsort(-(sorted_scores[:, -1] - sorted_scores[:, -2])):  # most confident first
-        lo, hi = span[j]
-        for c in np.argsort(-score[j]):
-            if all(hi < a or lo > b for a, b in taken[c]):
-                identity[j] = c
-                taken[c].append((lo, hi))
-                break
+    # Between two tracklets, a track changes animal with probability --change, to any other identity equally likely
+    stay, change = np.log(1 - args.change), np.log(args.change / (N - 1))
+
+    def transition(v):  # log sum_k exp(v_k) T(k -> c), for normalized v
+        return np.logaddexp(v + stay, np.log(np.maximum(1 - np.exp(v), 1e-300)) + change)
+
+    C = kmeans.cluster_centers_.astype(np.float64)
+    for refinement in range(args.refine + 1):
+        C /= np.linalg.norm(C, axis=1, keepdims=True)
+        evidence = -((E[:, None, :].astype(np.float64) - C[None]) ** 2).sum(2) / 2.5  # log-likelihood of each identity, per crop
+        score = np.array([evidence[t[3]].sum(0) for t in tracklets])  # tracklet x identity
+        score -= np.logaddexp.reduce(score, axis=1, keepdims=True)
+        # Smoothing along each track (forward-backward)
+        posterior = score.copy()
+        for js in by_track.values():
+            forward = [score[js[0]]]
+            for j in js[1:]:
+                f = transition(forward[-1]) + score[j]
+                forward.append(f - np.logaddexp.reduce(f))
+            backward = np.zeros(N)
+            for n in range(len(js) - 2, -1, -1):
+                backward = transition(backward + score[js[n + 1]] - np.logaddexp.reduce(backward + score[js[n + 1]]))
+                p = forward[n] + backward
+                posterior[js[n]] = p - np.logaddexp.reduce(p)
+            posterior[js[-1]] = forward[-1]
+        # Each tracklet, most confident first, takes the most likely identity that no coexisting part of another track
+        # has taken
+        sorted_scores = np.sort(posterior, axis=1)
+        identity = np.full(len(tracklets), -1)
+        taken = [[] for _ in range(N)]
+        for j in np.argsort(-(sorted_scores[:, -1] - sorted_scores[:, -2])):
+            lo, hi = span[j]
+            for c in np.argsort(-posterior[j]):
+                if all(hi < a or lo > b for a, b in taken[c]):
+                    identity[j] = c
+                    taken[c].append((lo, hi))
+                    break
+        # The identities' centres are re-estimated from the tracklets assigned to them, which corrects clusters that
+        # mixed up similar animals
+        for c in range(N):
+            if (identity == c).any(): C[c] = np.concatenate([E[tracklets[j][3]] for j in np.nonzero(identity == c)[0]]).mean(0)
     assigned = {}
     for j, (lo, hi) in span.items():
         if identity[j] >= 0:
