@@ -14,7 +14,9 @@ chance (1/N):
 - If this is rare (below --max-conflict), the embedding tells the animals apart, and identities are assigned globally.
   The evidence of each tracklet is smoothed along its track (a track rarely changes animal between two tracklets);
   then each tracklet, most confident first, takes the most likely identity that no coexisting part of another track
-  has taken. The identities' centres are then re-estimated from the tracklets assigned to them, and the assignment
+  has taken. A tracklet stands for its track up to the frame of closest approach to another track in the gaps before
+  and after it, where the tracker most likely swapped animals; a tracklet left over then takes the best identity that
+  is free during its own frames. The identities' centres are then re-estimated from the tracklets assigned to them, and the assignment
   repeated (--refine), which corrects clusters that mixed up similar animals. The result is written to --tracks-out.
 - Otherwise, the embedding is only used as appearance for swistrack-reid (--particles-out), which changes identities
   after encounters only when the appearance clearly favours it.
@@ -236,16 +238,27 @@ if use_global and args.tracks_out:
     by_track = collections.defaultdict(list)
     for j, t in enumerate(tracklets): by_track[t[0]].append(j)
     for js in by_track.values(): js.sort(key=lambda j: tracklets[j][1])
-    # each tracklet stands for its track from halfway through the gap before it to halfway through the gap after it
-    frames_of = collections.defaultdict(list)
-    for r in track_rows: frames_of[int(r["id"])].append(int(r["frame"]))
+    # Each tracklet stands for its track up to the frame of closest approach to another track in the gaps before and
+    # after it, where the tracker most likely swapped animals if the track changes animal there
+    frames_of, position = collections.defaultdict(list), collections.defaultdict(dict)
+    for r in track_rows:
+        frames_of[int(r["id"])].append(int(r["frame"]))
+        position[int(r["frame"])][int(r["id"])] = (float(r["x"]), float(r["y"]))
+
+    def nearest(t, f):  # distance of track t to the nearest other track in frame f
+        p = position[f].get(t)
+        q = np.array([v for k, v in position[f].items() if k != t]).reshape(-1, 2)
+        return np.hypot(q[:, 0] - p[0], q[:, 1] - p[1]).min() if p is not None and len(q) else np.inf
+
     span = {}
     for t, js in by_track.items():
         fr = sorted(frames_of[t])
-        for n, j in enumerate(js):
-            lo = fr[0] if n == 0 else (tracklets[js[n - 1]][2] + tracklets[j][1]) // 2 + 1
-            hi = fr[-1] if n == len(js) - 1 else (tracklets[j][2] + tracklets[js[n + 1]][1]) // 2
-            span[j] = (lo, hi)
+        cut = [fr[0] - 1]  # each tracklet's span ends at a cut
+        for a, b in zip(js, js[1:]):
+            gap = range(tracklets[a][2] + 1, tracklets[b][1])
+            cut.append(gap[int(np.argmin([nearest(t, f) for f in gap]))] if len(gap) else tracklets[a][2])
+        cut.append(fr[-1])
+        for n, j in enumerate(js): span[j] = (cut[n] + 1, cut[n + 1])
     # Between two tracklets, a track changes animal with probability --change, to any other identity equally likely
     stay, change = np.log(1 - args.change), np.log(args.change / (N - 1))
 
@@ -275,22 +288,33 @@ if use_global and args.tracks_out:
         # has taken
         sorted_scores = np.sort(posterior, axis=1)
         identity = np.full(len(tracklets), -1)
-        taken = [[] for _ in range(N)]
+        taken = [[] for _ in range(N)]  # spans and tracklets per identity
         for j in np.argsort(-(sorted_scores[:, -1] - sorted_scores[:, -2])):
             lo, hi = span[j]
             for c in np.argsort(-posterior[j]):
-                if all(hi < a or lo > b for a, b in taken[c]):
+                if all(hi < a or lo > b for a, b, _ in taken[c]):
                     identity[j] = c
-                    taken[c].append((lo, hi))
+                    taken[c].append((lo, hi, j))
+                    break
+        # A tracklet left over takes the most likely identity that no other tracklet has during its own frames
+        for j in np.nonzero(identity < 0)[0]:
+            for c in np.argsort(-posterior[j]):
+                if all(tracklets[k][2] < tracklets[j][1] or tracklets[k][1] > tracklets[j][2] for _, _, k in taken[c]):
+                    identity[j] = c
+                    taken[c].append((*span[j], j))
                     break
         # The identities' centres are re-estimated from the tracklets assigned to them, which corrects clusters that
         # mixed up similar animals
         for c in range(N):
             if (identity == c).any(): C[c] = np.concatenate([E[tracklets[j][3]] for j in np.nonzero(identity == c)[0]]).mean(0)
-    assigned = {}
-    for j, (lo, hi) in span.items():
-        if identity[j] >= 0:
-            for f in range(lo, hi + 1): assigned[(tracklets[j][0], f)] = int(identity[j])
+    # Where spans of one identity overlap (tracklets left over), each frame goes to the tracklet nearest in time
+    owner = {}
+    for c in range(N):
+        for lo, hi, j in taken[c]:
+            for f in range(lo, hi + 1):
+                d = max(tracklets[j][1] - f, f - tracklets[j][2], 0)
+                if (c, f) not in owner or d < owner[(c, f)][0]: owner[(c, f)] = (d, j)
+    assigned = {(tracklets[j][0], f): c for (c, f), (d, j) in owner.items()}
     with open(args.tracks_out, "w") as out:
         out.write("frame,id,x,y,vx,vy\n")
         for r in track_rows:  # frames that no tracklet stands for get a separate identity
