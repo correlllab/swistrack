@@ -58,7 +58,7 @@ The [3D-ZeF](https://motchallenge.net/data/3D-ZeF20/) benchmark (Pedersen et al.
 
 ### Flies, mice and zebrafish: the idtracker.ai benchmark
 
-The benchmark of [idtracker.ai](https://idtracker.ai) 6 (Torrents et al., eLife 2026) has 33 ten-minute videos of 2 to 100 zebrafish, flies or mice with identities validated by people, scored by IDF1 with a match distance of one body length; 29 of them have public ground truth. On the first 36-71 s of each, with idtracker.ai's own segmentation parameters and [contrastive identity learning](#contrastive-identity-learning-large-groups), SwisTrack's median IDF1 is 99.9% on flies, 99.3% on mice and 99.7% on zebrafish, compared with 99.9%, 99.3% and 99.99% published for idtracker.ai 6 and 98.9%, 97.0% and 99.8% for TRex on the whole videos. Groups of 80 to 100 zebrafish score 98.6% to 99.7%. Motion tracking alone runs in 0.11 to 0.55 times the videos' duration on a laptop CPU; identity learning adds 1 to 1.5 minutes per video on the laptop's GPU (4 to 8 minutes for mice) (idtracker.ai 6: 0.14 to 3.8 times, TRex: 0.28 to 13 times the duration on a workstation with an RTX 4090). Per-video results, details and scripts: [benchmark/idtrackerai](benchmark/idtrackerai).
+The benchmark of [idtracker.ai](https://idtracker.ai) 6 (Torrents et al., eLife 2026) has 33 ten-minute videos of 2 to 100 zebrafish, flies or mice with identities validated by people, scored by IDF1 with a match distance of one body length; 29 of them have public ground truth. On the first 36-71 s of each, with idtracker.ai's own segmentation parameters and [contrastive identity learning](#contrastive-identity-learning-large-groups), SwisTrack's median IDF1 is 99.9% on flies, 99.1% on mice and 99.9% on zebrafish, compared with 99.9%, 99.3% and 99.99% published for idtracker.ai 6 and 98.9%, 97.0% and 99.8% for TRex on the whole videos. All zebrafish videos, including groups of 80 to 100, score 99.2% or more, and results hardly change with the random seed. Motion tracking alone runs in 0.09 to 0.51 times the videos' duration on a laptop CPU; identity learning adds 1 to 1.5 minutes per video on the laptop's GPU (4 to 8 minutes for mice) (idtracker.ai 6: 0.14 to 3.8 times, TRex: 0.28 to 13 times the duration on a workstation with an RTX 4090). Per-video results, details and scripts: [benchmark/idtrackerai](benchmark/idtrackerai).
 
 ### Animals in the wild: AnimalTrack
 
@@ -195,7 +195,8 @@ of its tracklet than to the crops of the other tracklets alone in the same frame
 clustered into the N animals, starting from the frame with the most animals alone. A self-check without ground truth
 measures how often different animals fall into the same cluster. If this is rare, identities are assigned globally
 (`--tracks-out`): the evidence is smoothed along each track, each tracklet takes the most likely identity that no
-coexisting track has taken, and the clusters are re-estimated from this assignment for a few rounds. Otherwise the
+coexisting track has taken, and the clusters are re-estimated from this assignment for a few rounds. Where a track
+changes identity between two tracklets, the change is placed where it came closest to another track. Otherwise the
 embedding is used as appearance for `swistrack-reid`, which only changes identities after encounters when the appearance
 clearly favours it. Training takes 1 to 1.5 minutes (3,000 steps) on a laptop GPU, longer for large crops.
 
