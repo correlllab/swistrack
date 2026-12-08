@@ -32,7 +32,7 @@ A 4-minute overview of what SwisTrack does, and of how a coding agent sets it up
 
 ### Cockroaches in an arena
 
-`Examples/leurre` contains a video of 10 cockroaches (900 frames), which often huddle together. The classic pipeline (`leurre.swistrack`, nearest-neighbor tracking) produces 49 track fragments. The modern pipeline (`leurre.modern.swistrack`: blob splitting and multi-object tracking with a known number of animals) tracks all 10 cockroaches in 99.9% of the frames with exactly 10 identities:
+`Examples/leurre` contains a video of 10 cockroaches (900 frames), which often huddle together. The classic pipeline (`leurre.swistrack`, nearest-neighbor tracking) produces 48 track fragments. The modern pipeline (`leurre.modern.swistrack`: blob splitting and multi-object tracking with a known number of animals) tracks all 10 cockroaches in 99.0% of the frames with exactly 10 identities:
 
 ```sh
 cd Examples/leurre
