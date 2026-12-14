@@ -1,0 +1,185 @@
+1
+00:00:00,500 --> 00:00:06,405
+This is SwisTrack: free, open-source software that tracks animals, robots and people in
+video.
+
+2
+00:00:06,575 --> 00:00:07,985
+Here is what it can do.
+
+3
+00:00:09,735 --> 00:00:15,739
+It follows ten cockroaches in an arena, and keeps each one's identity, even when they
+huddle together.
+
+4
+00:00:15,909 --> 00:00:18,264
+It tracks thirty objects in a crowded scene.
+
+5
+00:00:18,434 --> 00:00:21,113
+It reads printed markers to follow robots.
+
+6
+00:00:21,283 --> 00:00:26,494
+And with a neural network detector, it tracks people walking through an ordinary
+street scene.
+
+7
+00:00:27,744 --> 00:00:38,349
+SwisTrack works as a pipeline of components: a camera or video input, background
+subtraction, thresholding, blob detection, calibration, tracking and output.
+
+8
+00:00:38,519 --> 00:00:42,683
+Assemble it in the graphical editor, or run it headless from the command line.
+
+9
+00:00:43,933 --> 00:00:45,649
+The tracker at its heart is new.
+
+10
+00:00:45,819 --> 00:00:54,694
+On this video of ten cockroaches, the original nearest-neighbor tracker loses animals
+whenever they touch, and produces 48 track fragments.
+
+11
+00:00:54,864 --> 00:01:03,263
+The new multi-object tracker combines a Kalman filter, optimal assignment, and ideas
+from the ByteTrack and OC-SORT trackers.
+
+12
+00:01:03,433 --> 00:01:10,645
+Told that there are ten animals, it keeps exactly ten tracks, covering 99.9 percent of all
+positions.
+
+13
+00:01:11,895 --> 00:01:14,718
+When animals touch, their blobs merge into one.
+
+14
+00:01:14,888 --> 00:01:25,340
+SwisTrack learns the size and shape of a single animal, and splits merged blobs with a
+shape-constrained Gaussian mixture, so two cockroaches become two detections
+again.
+
+15
+00:01:26,590 --> 00:01:28,288
+For robots, print a marker.
+
+16
+00:01:28,458 --> 00:01:36,916
+SwisTrack reads AprilTag and ArUco codes, and uses the marker number as the track
+ID, so robots never swap identities.
+
+17
+00:01:38,166 --> 00:01:42,094
+When background subtraction is not enough, plug in a neural network.
+
+18
+00:01:42,264 --> 00:01:46,115
+SwisTrack runs YOLO-family detectors exported to ONNX.
+
+19
+00:01:46,285 --> 00:01:53,273
+Here, a small, permissively licensed YOLOX model tracks pedestrians on an ordinary
+laptop CPU.
+
+20
+00:01:54,523 --> 00:02:05,656
+Tracking claims are cheap, so SwisTrack now comes with a benchmark: synthetic
+videos with exact ground truth, scored with the standard MOTA, IDF1 and HOTA
+metrics.
+
+21
+00:02:05,826 --> 00:02:13,504
+Across five scenarios, identity accuracy rose from between 0.46 and 0.76 to above 0.9.
+
+22
+00:02:14,754 --> 00:02:16,558
+Here is the surprising part.
+
+23
+00:02:16,728 --> 00:02:19,606
+Until recently, SwisTrack did not even build.
+
+24
+00:02:19,776 --> 00:02:27,270
+Nikolaus Correll created it at EPFL in 2004, and Thomas Lochmatter adapted it in
+2006.
+
+25
+00:02:27,440 --> 00:02:34,168
+Like many research tools, it worked beautifully, until compilers, libraries and operating
+systems moved on.
+
+26
+00:02:34,338 --> 00:02:39,174
+Reviving it would normally cost an engineer weeks, so tools like this just sit there.
+
+27
+00:02:40,424 --> 00:02:42,176
+A coding agent brought it back.
+
+28
+00:02:42,346 --> 00:02:58,593
+It moved the project and its full history from SourceForge to GitHub, replaced the
+build with CMake, updated the code for OpenCV 5 and wxWidgets 3.3, and set up
+continuous integration on Windows, macOS and Linux.
+
+29
+00:02:58,763 --> 00:03:06,304
+Then it built everything you just saw: the new tracker, blob splitting, the marker and
+neural network detectors, and the benchmark.
+
+30
+00:03:07,554 --> 00:03:08,703
+Here is the point.
+
+31
+00:03:08,873 --> 00:03:11,530
+The same agent can do this on your computer.
+
+32
+00:03:11,700 --> 00:03:17,552
+Describe your problem: say, overhead video of twelve zebrafish that keep bumping
+into each other.
+
+33
+00:03:17,722 --> 00:03:26,067
+The agent installs the dependencies for your operating system, builds SwisTrack, looks
+at your footage, assembles a pipeline and tunes it.
+
+34
+00:03:26,237 --> 00:03:31,195
+Label a few frames, and it scores the result against your labels instead of guessing.
+
+35
+00:03:31,365 --> 00:03:35,428
+And if no component fits your problem, it writes a new one, with tests.
+
+36
+00:03:36,678 --> 00:03:38,129
+Why does this work now?
+
+37
+00:03:38,299 --> 00:03:47,876
+The hard parts of research software, like build systems, drifting dependencies, glue
+code and parameter tuning, are exactly what coding agents are good at.
+
+38
+00:03:48,046 --> 00:03:49,929
+You stay in charge of the question.
+
+39
+00:03:50,099 --> 00:03:57,905
+The agent handles the plumbing, and shows its evidence: tests, metrics, and videos
+like this one, which the same agent produced.
+
+40
+00:03:59,155 --> 00:04:01,304
+SwisTrack is free and open source.
+
+41
+00:04:01,474 --> 00:04:04,553
+Find it at github.com/correlllab/swistrack.
