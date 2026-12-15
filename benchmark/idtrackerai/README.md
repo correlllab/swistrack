@@ -103,6 +103,23 @@ videos below 99% to 99.2% to 99.9% and lowered mice_2_2 by 1.0 point (90.33% to 
 Compared with the first version, it changed the IDF1 by -0.5 to +17.1 points (mice_4_2: 98.81% to 98.29%;
 zebrafish_80_3: 82.57% to 99.69%).
 
+### Held-out test
+
+Because contrastive identity learning was developed on these clips, it was then tested, with the code frozen at commit
+4b4842a, on an equally long segment from the middle of each video that had not been used (`fetch_segment.py` downloads
+it, `prepare.py --segment` cuts the clip, `seeds.py` runs seeds 1 and 2; `run_heldout.sh` does all steps):
+
+```sh
+sh benchmark/idtrackerai/run_heldout.sh build /data/idtrackerai /data/idtrackerai-middle
+```
+
+On the 29 videos of the paper, the median IDF1 was 99.8% on flies, 99.7% on mice and 99.9% on zebrafish, and 25 of 29
+videos reached 99% or more, as on the first segments (27 of all 31). On two fly videos, contrastive identity learning
+lowered the IDF1 below that of motion tracking alone, and its self-check did not detect it: drosophila_59 (99.98% to
+97.07%; the global assignment gave five flies two identities each and left five without one) and drosophila_72 (99.94%
+to 99.19%; two tracks swapped twice). zebrafish_10_3 (97.5%) kept a swap among three fish. The per-video results of
+both segments are in `benchmark/results`; `python benchmark/results/compare_segments.py` prints the comparison.
+
 Notes:
 - The ground truth was made by correcting idtracker.ai 5's output with idtracker.ai's validator, which favors
   idtracker.ai where a position is ambiguous (e.g. during crossings); `run.py` also scores that output on the clips.
