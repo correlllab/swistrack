@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SwisTrack animal tracking</title>
+<meta name="description" content="Open-source software that tracks animals in video, and that a coding agent installs, assembles and extends for each laboratory. Video, method, results and paper.">
+<meta property="og:title" content="SwisTrack animal tracking">
+<meta property="og:description" content="Open-source animal tracking that a coding agent adapts to each laboratory. Video, method, results and paper.">
+<meta property="og:image" content="https://correlllab.github.io/swistrack/social.jpg">
+<meta property="og:url" content="https://correlllab.github.io/swistrack/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="citation_title" content="From general-purpose software to laboratory-specific methods: coding-agent-assisted animal tracking">
+<meta name="citation_author" content="Correll, Nikolaus">
+<meta name="citation_arxiv_id" content="2612.21387">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%230b4650'/%3E%3Cpath d='M6 22C10 10 18 24 23 11' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='23.5' cy='10' r='4' fill='%23ff7a59'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#0c1a1d);--ink:light-dark(#10242a,#e9f1f1);--soft:light-dark(#4a5f65,#a6babd);--line:light-dark(#cfdadb,#2a4046);
+--tint:light-dark(#e3eeec,#12282d);--tank:light-dark(#0b4650,#083740);--link:light-dark(#0a5f6e,#7fd3dc);--coral:#ff7a59;--wrong:light-dark(#c23d1c,#ff8e70);--bar:light-dark(#0b6b7a,#4fb9c6);--bar2:light-dark(#8fa5aa,#6b858b)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(40px,5vw,76px) max(5vw,16px)}
+.in{max-width:1180px;margin-inline:auto}
+h1,h2,h3{line-height:1.08;margin:0;text-wrap:balance;letter-spacing:-.015em}
+h1{font-size:clamp(34px,4.3vw,54px);font-weight:700}
+h2{font-size:clamp(28px,3.2vw,40px);font-weight:700}
+h3{font-size:20px;font-weight:600;line-height:1.25;letter-spacing:0}
+p{margin:0;max-width:66ch;text-wrap:pretty}
+a{color:var(--link);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--coral);outline-offset:3px;border-radius:4px}
+code{font:.9em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;cursor:pointer}
+
+.tank{background:var(--tank);color:#fff;padding-top:20px}
+nav{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;margin-bottom:clamp(24px,4vw,48px)}
+nav a{color:#d6e8ea;text-decoration:none;padding:10px 0;font-weight:500}
+nav a:hover{text-decoration:underline}
+nav b{font-size:21px;margin-right:auto;color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,5vw,72px);align-items:center}
+.hero p{font-size:19px;color:#dcebec;margin-top:20px}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.go a{min-height:48px;display:inline-flex;align-items:center;padding:0 22px;border-radius:24px;font-weight:600;text-decoration:none;color:#fff;border:1.5px solid #7fa9af}
+.go a:first-child{background:#fff;color:#0b4650;border-color:#fff}
+.go a:hover{border-color:#fff}
+.demo{display:grid;gap:14px}
+.view{position:relative;max-width:min(590px,max(340px,58svh));width:100%;margin-inline:auto}
+canvas{display:block;width:100%;aspect-ratio:1;touch-action:pan-y}
+.count{position:absolute;left:0;top:0;line-height:1.1}
+.count b{display:block;font-size:clamp(40px,5vw,64px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.count span{font-size:15px;color:#d6e8ea}
+.seg{display:flex;background:#06323a;border-radius:26px;padding:4px;max-width:590px;width:100%;margin-inline:auto}
+.seg button{flex:1;min-height:44px;border:0;border-radius:22px;background:none;color:#d6e8ea;font-weight:600;padding:4px 10px;line-height:1.15}
+.seg button[aria-pressed=true]{background:#fff;color:#0b4650}
+.time{display:flex;gap:14px;align-items:center;max-width:590px;width:100%;margin-inline:auto}
+.time button{width:44px;height:44px;border-radius:50%;border:1.5px solid #7fa9af;background:none;color:#fff;display:grid;place-items:center;flex:none}
+.time input{flex:1;accent-color:#fff;height:44px;margin:0}
+.time output{font-variant-numeric:tabular-nums;width:4.2em;text-align:right;flex:none}
+.note{font-size:15px;color:#c4dadd;max-width:590px;margin-inline:auto}
+
+.film{background:var(--tint)}
+video{width:100%;aspect-ratio:16/9;display:block;background:#0d121a;border-radius:10px;margin-top:28px}
+.chap{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.chap button{min-height:44px;border-radius:22px;border:1.5px solid var(--line);background:var(--bg);padding:4px 16px;font-size:15px;font-weight:500}
+.chap button:hover{border-color:var(--link)}
+.chap i{font-style:normal;color:var(--soft);font-variant-numeric:tabular-nums;margin-right:8px}
+
+.lead{margin-top:16px;font-size:19px;color:var(--soft)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin:40px 0 0;padding:0;list-style:none}
+.steps svg{width:100%;height:auto;display:block;background:var(--tint);border-radius:10px;margin-bottom:16px}
+.steps p{color:var(--soft);margin-top:6px;font-size:16px}
+.sub{margin-top:clamp(56px,7vw,92px)}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.check{margin-top:30px;padding-top:18px;border-top:1.5px solid var(--line)}
+
+.loop{background:var(--tank);color:#fff}
+.loop .lead,.loop .steps p{color:#cfe2e4}
+.loop .steps li{border-top:2px solid #7fa9af;padding-top:16px}
+.loop .steps li:last-child{border-color:var(--coral)}
+.prompt{margin-top:40px;background:#06323a;border-radius:12px;padding:20px 22px;display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.prompt code{font-size:16px;line-height:1.6;flex:1 1 420px}
+.copy{min-height:44px;border-radius:22px;border:0;background:#fff;color:#0b4650;font-weight:600;padding:0 20px;flex:none}
+
+.res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 48px;margin-top:38px}
+.res h3{margin-bottom:14px}
+.row{margin-top:12px;font-size:16px}
+.row div:first-child{display:flex;justify-content:space-between;gap:10px}
+.row b{font-variant-numeric:tabular-nums}
+.tr{height:16px;margin:4px 8px 0;background:linear-gradient(var(--line),var(--line)) center/100% 2px no-repeat}
+.tr i{display:block;width:16px;height:16px;margin-left:-8px;position:relative;background:var(--bar2);border-radius:50%}
+.me .tr i{background:var(--bar)}
+.row small{color:var(--soft);font-size:15px}
+.axis{margin-top:26px;color:var(--soft);font-size:15px;max-width:90ch}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 56px;margin-top:44px;padding-top:30px;border-top:1.5px solid var(--line)}
+.facts p{margin-top:8px;color:var(--soft)}
+.bad h3{color:var(--wrong)}
+
+.paper{background:var(--tint)}
+.paper .g{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:32px 64px;align-items:start}
+.paper h2{font-size:clamp(25px,2.7vw,34px)}
+.paper p{margin-top:16px}
+.paper .go a{color:var(--ink);border-color:var(--soft)}
+.paper .go a:first-child{background:var(--tank);color:#fff;border-color:var(--tank)}
+pre{margin:0;overflow-x:auto;background:var(--bg);border-radius:10px;padding:18px;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.paper .copy{background:var(--tank);color:#fff;margin-top:12px}
+footer{font-size:15px;color:var(--soft)}
+footer p{max-width:100ch;margin-top:10px}
+footer h2{font-size:20px;color:var(--ink)}
+@media(max-width:860px){.hero,.paper .g{grid-template-columns:minmax(0,1fr)}.steps,.three{grid-template-columns:repeat(2,minmax(0,1fr))}.res{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.steps,.three,.facts{grid-template-columns:minmax(0,1fr)}nav b{flex-basis:100%}nav{column-gap:20px}.count{position:static;display:flex;align-items:baseline;gap:10px;margin-bottom:8px}}
+</style>
+</head>
+<body>
+<header class="band tank"><div class="in">
+<nav aria-label="Page"><b>SwisTrack</b><a href="#video">Video</a><a href="#method">Method</a><a href="#results">Results</a><a href="#paper">Paper</a><a href="https://github.com/correlllab/swistrack">GitHub</a></nav>
+<div class="hero">
+<div>
+<h1>Animal tracking that a coding agent adapts to your lab</h1>
+<p>SwisTrack follows animals in video and works out which one is which. It is a set of tested, open-source building blocks. A coding agent installs them, combines them for your footage, measures the result, and writes what is missing.</p>
+<div class="go"><a href="#video">Watch the video</a><a href="https://arxiv.org/abs/2612.21387">Read the paper</a><a href="https://github.com/correlllab/swistrack">Get the code</a></div>
+</div>
+<div class="demo">
+<div class="view"><canvas id="c" role="img" aria-label="Positions of 80 zebrafish in a round tank, replayed from SwisTrack's tracks. Fish with a wrong identity are drawn in orange."></canvas>
+<div class="count"><b id="n">0</b><span>of 80 fish have<br>a wrong identity</span></div></div>
+<div class="seg" role="group" aria-label="Tracking method"><button id="m0" aria-pressed="true">Motion only</button><button id="m1" aria-pressed="false">With identity learning</button></div>
+<div class="time"><button id="play" aria-label="Pause"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path id="pi" d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button><input id="t" type="range" min="0" max="100" step="0.1" value="0" aria-label="Time in the clip"><output id="o">0.0 s</output></div>
+<p class="note">Real tracks of 80 zebrafish, played at four times their speed. Orange: the label now sits on a different fish than at the start. The clip was not used in development.</p>
+</div>
+</div></div></header>
+
+<main>
+<section class="band film" id="video"><div class="in">
+<h2>See it work, in six minutes</h2>
+<video id="v" controls playsinline preload="metadata" poster="poster.jpg"><source src="overview.mp4" type="video/mp4"><track kind="captions" src="overview.vtt" srclang="en" label="English">Your browser cannot play this video. <a href="overview.mp4">Download it</a>.</video>
+<div class="chap" id="ch" aria-label="Jump to a chapter"></div>
+</div></section>
+
+<section class="band" id="method"><div class="in">
+<h2>How it tracks</h2>
+<p class="lead">A pipeline of components turns video into one track per animal. Each step can be swapped for another that suits the footage better.</p>
+<ol class="steps">
+<li><svg viewBox="0 0 240 150" aria-hidden="true"><g fill="var(--ink)"><path d="M48 52q18-13 34 0-16 13-34 0zM36 44l14 8-14 8z"/><path d="M150 104q18-13 34 0-16 13-34 0zM138 96l14 8-14 8z"/></g><g fill="none" stroke="var(--link)" stroke-width="2.5"><rect x="30" y="34" width="60" height="36" rx="4"/><rect x="132" y="86" width="60" height="36" rx="4"/></g></svg><h3>Find the animals</h3><p>Background subtraction, printed markers, or a neural network detector where the background moves.</p></li>
+<li><svg viewBox="0 0 240 150" aria-hidden="true"><path d="M62 62c18-26 56-22 66 4 20-8 52 4 50 26-3 24-44 28-60 10-20 12-68-8-56-40z" fill="var(--ink)" opacity=".22"/><g fill="none" stroke="var(--link)" stroke-width="3"><ellipse cx="97" cy="75" rx="36" ry="17" transform="rotate(18 97 75)"/><ellipse cx="146" cy="90" rx="34" ry="16" transform="rotate(-4 146 90)"/></g><circle cx="97" cy="75" r="5" fill="var(--coral)"/><circle cx="146" cy="90" r="5" fill="var(--coral)"/></svg><h3>Separate those that touch</h3><p>Touching animals merge into one blob. SwisTrack learns the size and shape of one animal and splits the blob accordingly.</p></li>
+<li><svg viewBox="0 0 240 150" aria-hidden="true"><path d="M24 112C70 112 92 88 122 70" fill="none" stroke="var(--link)" stroke-width="4" stroke-linecap="round"/><path d="M122 70q30-18 56-26" fill="none" stroke="var(--link)" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/><ellipse cx="180" cy="44" rx="32" ry="22" fill="none" stroke="var(--soft)" stroke-width="2"/><circle cx="189" cy="50" r="6" fill="var(--coral)"/><circle cx="196" cy="112" r="6" fill="var(--soft)"/><circle cx="122" cy="70" r="6" fill="var(--link)"/></svg><h3>Follow each one</h3><p>A Kalman filter predicts where each animal goes next, and optimal assignment matches predictions to detections.</p></li>
+<li><svg viewBox="0 0 240 150" aria-hidden="true"><g fill="none" stroke="var(--soft)" stroke-width="2"><path d="M120 46l58 24-58 28-58-28z"/><path d="M62 70v34l58 30 58-30V70M120 98v36"/></g><path d="M92 92c20-18 36 10 56-8" fill="none" stroke="var(--link)" stroke-width="4" stroke-linecap="round"/><circle cx="149" cy="84" r="6" fill="var(--coral)"/><path d="M106 10h28v16h-28zM208 78v28h-16V78z" fill="var(--ink)"/><path d="M120 26v16M192 92h-12" stroke="var(--ink)" stroke-width="2"/></svg><h3>Add depth if needed</h3><p>With a second, calibrated camera, views are combined into positions in 3D.</p></li>
+</ol>
+
+<div class="sub"><h2>How it learns who is who</h2>
+<p class="lead">When two fish cross, motion alone cannot always tell which came out where, and one mix-up lasts for the rest of the video. So SwisTrack learns each animal's appearance from the video itself, without manual labels. The approach follows idtracker.ai 6.</p>
+<ol class="steps three">
+<li><svg viewBox="0 0 320 170" aria-hidden="true"><g fill="none" stroke-width="5" stroke-linecap="round"><path d="M22 44h92M206 44h92" stroke="var(--link)"/><path d="M22 124h92M206 124h92" stroke="var(--coral)"/><path d="M114 44C150 44 166 124 206 124M114 124c40 0 56-80 92-80" stroke="var(--soft)" stroke-width="2.5" stroke-dasharray="3 8"/></g><circle cx="160" cy="84" r="31" fill="none" stroke="var(--ink)" stroke-width="2"/></svg><h3>Cut tracks where animals meet</h3><p>Between encounters, a piece of track almost certainly shows one animal. Those pieces become the training data.</p></li>
+<li><svg viewBox="0 0 320 170" aria-hidden="true"><g fill="var(--link)"><circle cx="76" cy="62" r="9"/><circle cx="104" cy="48" r="9"/><circle cx="96" cy="80" r="9"/></g><g fill="var(--coral)"><circle cx="226" cy="98" r="9"/><circle cx="252" cy="116" r="9"/><circle cx="220" cy="128" r="9"/></g><g fill="none" stroke="var(--ink)" stroke-width="2"><circle cx="92" cy="63" r="40"/><circle cx="233" cy="114" r="40"/></g><path d="M138 78l46 22M138 78l12-2M138 78l7 10M184 100l-12 2M184 100l-7-10" stroke="var(--ink)" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg><h3>Pull alike together, push others apart</h3><p>A small network learns that images from one piece belong together, and that animals visible at the same moment are different.</p></li>
+<li><svg viewBox="0 0 320 170" aria-hidden="true"><g fill="none" stroke-width="5" stroke-linecap="round"><path d="M22 44h92C150 44 166 124 206 124h92" stroke="var(--link)"/><path d="M22 124h92c40 0 56-80 92-80h92" stroke="var(--coral)"/></g><g font-family="Instrument Sans,sans-serif" font-weight="700" font-size="19" fill="var(--ink)"><text x="22" y="32">A</text><text x="286" y="148">A</text><text x="22" y="148">B</text><text x="286" y="32">B</text></g></svg><h3>Give every piece its animal</h3><p>The pieces are grouped into as many identities as there are animals, and the tracks are corrected.</p></li>
+</ol>
+<p class="check">A built-in check decides whether the learned identities can be trusted, and otherwise falls back to a simpler method. It is not perfect: see <a href="#results">the results</a>.</p>
+</div></div></section>
+
+<section class="band loop"><div class="in">
+<h2>How an agent adapts it</h2>
+<p class="lead">General-purpose trackers collect options until they are hard to install and maintain. SwisTrack stays small, and each lab's agent builds what that lab needs.</p>
+<ol class="steps">
+<li><h3>You describe the problem</h3><p>Share a few short clips and say what you need to measure.</p></li>
+<li><h3>The agent builds a pipeline</h3><p>It installs SwisTrack, picks the components and tunes them on your clips.</p></li>
+<li><h3>The result is scored</h3><p>Label a few frames, and accuracy is measured against them.</p></li>
+<li><h3>Gaps become new components</h3><p>If nothing fits, the agent writes it with tests, and can offer it to everyone as a pull request.</p></li>
+</ol>
+<div class="prompt"><code id="pr">Clone https://github.com/correlllab/swistrack and build it on this computer. Follow the instructions for coding agents at the end of its README.</code><button class="copy" data-c="pr">Copy prompt</button></div>
+</div></section>
+
+<section class="band" id="results"><div class="in">
+<h2>Close to idtracker.ai, on a laptop</h2>
+<p class="lead">Typical identity accuracy on 29 public videos of 2 to 100 animals, from the idtracker.ai benchmark.</p>
+<div class="res" id="res"></div>
+<p class="axis">Median IDF1 per species; each line runs from 95% to 100%. SwisTrack tracked 36 to 71 seconds of each video, using the benchmark's segmentation settings. The idtracker.ai 6 and TRex results are the published ones for the full ten-minute videos, which is harder. “Unseen” is a second segment, tracked after the code was frozen.</p>
+<div class="facts">
+<div><h3>On videos it had not seen</h3><p>25 of the 29 videos still reached 99% or more.</p></div>
+<div><h3>Motion tracking keeps up with live video</h3><p>It takes 0.09 to 0.51 times the video's length on a laptop's processor. Learning identities then adds 1 to 8 minutes per clip on the laptop's graphics chip.</p></div>
+<div class="bad"><h3>Where idtracker.ai is better</h3><p>It was more accurate on all 15 zebrafish videos.</p></div>
+<div class="bad"><h3>Where learning made things worse</h3><p>On two unseen fly videos, accuracy fell from 99.98% to 97.1% and from 99.94% to 99.2%. The built-in check did not notice.</p></div>
+</div>
+<p class="axis">More results, including 3D-ZeF and AnimalTrack, are in the <a href="https://github.com/correlllab/swistrack#examples-and-performance">README</a> and the paper.</p>
+</div></section>
+
+<section class="band paper" id="paper"><div class="in g">
+<div><h2>From general-purpose software to laboratory-specific methods: coding-agent-assisted animal tracking</h2>
+<p>Nikolaus Correll. arXiv:2612.21387, December 2026.</p>
+<p>The paper proposes a different model for research software: lean, tested building blocks that a coding agent installs, assembles and extends for each user's data. It tests the idea by modernising SwisTrack, a tracker from 2004, and comparing it with current tools.</p>
+<div class="go"><a href="https://arxiv.org/abs/2612.21387">Read on arXiv</a><a href="https://arxiv.org/pdf/2612.21387">PDF</a></div></div>
+<div><pre id="bib" tabindex="0">@misc{correll2026swistrack,
+  title  = {From general-purpose software to
+            laboratory-specific methods:
+            coding-agent-assisted animal tracking},
+  author = {Correll, Nikolaus},
+  year   = {2026},
+  eprint = {2612.21387},
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/2612.21387}
+}</pre><button class="copy" data-c="bib">Copy citation</button></div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+<h2>Credits</h2>
+<p>SwisTrack is free software under the GNU GPL v3. Nikolaus Correll created it at EPFL in 2004, and Thomas Lochmatter adapted it in 2006. The 2026 version, the video and this page were made by a coding agent (Claude Code) working with Correll Lab.</p>
+<p>Footage in the video, shown for non-commercial research purposes: idtracker.ai benchmark (<a href="https://doi.org/10.7554/eLife.107602">Torrents et al., eLife</a>); 3D-ZeF (<a href="https://motchallenge.net/data/3D-ZeF20/">Pedersen et al., CVPR 2020</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>, cropped, with tracks added; the video's 3D-ZeF images are under the same licence); AnimalTrack (<a href="https://hengfan2010.github.io/projects/AnimalTrack/">Zhang et al., IJCV 2023</a>). The tracks at the top of this page are SwisTrack's output on the idtracker.ai benchmark video zebrafish_80_3.</p>
+</div></footer>
+
+<script>{
+const $=i=>document.getElementById(i);
+const CH=[[0,'What it tracks'],[27,'The pipeline'],[43,'The new tracker'],[71,'Touching animals'],[114,'Synthetic tests'],[134,'Learning identities'],[162,'Flies, mice and fish'],[201,'3D'],[226,'Bringing it back'],[280,'The deer herd'],[310,'On your computer']];
+const mm=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+$('ch').innerHTML=CH.map(([s,n])=>`<button data-s="${s}"><i>${mm(s)}</i>${n}</button>`).join('');
+$('ch').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('v').currentTime=+b.dataset.s;$('v').play().catch(()=>{})};
+const RES=[['Flies','8 videos',99.9,99.8,99.9,98.9],['Mice','6 videos',99.1,99.7,99.3,97.0],['Zebrafish','15 videos',99.9,99.9,99.99,99.8]];
+const row=(n,v,c)=>`<div class="row ${c}"><div><span>${n}</span><b>${v}%</b></div><div class="tr"><i style="left:${(v-95)*20}%"></i></div></div>`;
+$('res').innerHTML=RES.map(([s,k,a,h,i,t])=>`<div><h3>${s}, ${k}</h3>${row('SwisTrack',a.toFixed(1),'me')}${row('SwisTrack, unseen',h.toFixed(1),'me')}${row('idtracker.ai 6',i,'')}${row('TRex',t.toFixed(1),'')}</div>`).join('');
+document.querySelectorAll('.copy').forEach(b=>b.onclick=async()=>{const was=b.textContent;try{await navigator.clipboard.writeText($(b.dataset.c).textContent);b.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents($(b.dataset.c));getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='Selected'}setTimeout(()=>b.textContent=was,1600)});
+
+const cv=$('c'),g=cv.getContext('2d');let D,bad,mode=0,t=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0,hold=0;
+const PLAY='M4 2l10 6-10 6z',PAUSE='M3 2h4v12H3zM9 2h4v12H9z';
+const ui=()=>{$('pi').setAttribute('d',playing?PAUSE:PLAY);$('play').setAttribute('aria-label',playing?'Pause':'Play');$('m0').setAttribute('aria-pressed',mode===0);$('m1').setAttribute('aria-pressed',mode===1)};
+const draw=()=>{const w=cv.clientWidth,r=devicePixelRatio||1;if(cv.width!==Math.round(w*r)){cv.width=cv.height=Math.round(w*r)}
+g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,w);const c=w/2,R=w*.49,S=R/960;
+g.fillStyle='#14606c';g.beginPath();g.arc(c,c,R,0,7);g.fill();g.fillStyle='#1d7380';g.beginPath();g.arc(c,c,R*.9,0,7);g.fill();g.fillStyle='#2b8592';g.beginPath();g.arc(c,c,R*.56,0,7);g.fill();
+if(!D)return;const T=D.motion.length-1,f=Math.min(T,t*D.fps),k=Math.min(T-1,Math.floor(f)),q=f-k,B=bad[mode][Math.round(f)];
+const at=(i,s)=>{s=Math.max(0,s);const a=Math.min(T-1,Math.floor(s)),b=s-a;return[c+(D.x[i][a]+(D.x[i][a+1]-D.x[i][a])*b)*S,c+(D.y[i][a]+(D.y[i][a+1]-D.y[i][a])*b)*S]};
+g.lineCap=g.lineJoin='round';
+for(const pass of[0,1])for(let i=0;i<D.n;i++){if(B.has(i)!==!!pass)continue;g.strokeStyle=g.fillStyle=pass?'#ff8a6b':'#fff';g.globalAlpha=.5;g.lineWidth=w/300;g.beginPath();for(let j=9;j>=0;j--){const p=at(i,f-j);j===9?g.moveTo(...p):g.lineTo(...p)}g.stroke();g.globalAlpha=1;const p=at(i,f);g.beginPath();g.arc(p[0],p[1],w/(pass?92:118),0,7);g.fill()}
+$('n').textContent=B.size;$('n').style.color=B.size>8?'#ff9d82':'#fff';$('o').textContent=t.toFixed(1)+' s';if(document.activeElement!==$('t')||playing)$('t').value=t/D.seconds*100};
+const tick=n=>{const dt=Math.min(.1,(n-last)/1000);last=n;if(D&&playing){if(t>=D.seconds){hold+=dt;if(hold>2.5){hold=0;t=0;mode=1-mode;ui()}}else t=Math.min(D.seconds,t+dt*4);draw()}requestAnimationFrame(tick)};
+[0,1].forEach(m=>$('m'+m).onclick=()=>{mode=m;hold=0;ui();draw()});
+$('play').onclick=()=>{playing=!playing;if(playing&&D&&t>=D.seconds){t=0;hold=0}ui();draw()};
+$('t').oninput=e=>{if(!D)return;playing=false;t=e.target.value/100*D.seconds;ui();draw()};
+const ro=new ResizeObserver(draw);ro.observe(cv);
+fetch('tracks.json').then(r=>{if(!r.ok)throw r.status;return r.json()}).then(d=>{D=d;bad=[d.motion,d.learned].map(m=>m.map(a=>new Set(a)));if(!playing)t=d.seconds;ui();draw()}).catch(()=>{document.querySelector('.note').textContent='The track data could not be loaded. The same scene is in the video at 2:14.'});
+ui();requestAnimationFrame(tick);
+}</script>
+</body>
+</html>
