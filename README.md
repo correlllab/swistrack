@@ -2,6 +2,10 @@
 
 [![Build](https://github.com/correlllab/swistrack/actions/workflows/build.yml/badge.svg)](https://github.com/correlllab/swistrack/actions/workflows/build.yml)
 
+[![Watch the SwisTrack overview video: 80 zebrafish tracked with motion only, and with identity learning](Doc/media/swistrack-overview.webp)](https://correlllab.github.io/swistrack/#video)
+
+**[Watch the video](https://correlllab.github.io/swistrack/#video)** (6 min) · **[Project page](https://correlllab.github.io/swistrack/)** · **[Paper](https://arxiv.org/abs/2612.21387)**
+
 SwisTrack tracks animals, robots, people and objects in video, from a camera or a recorded file. It is free and open source, and runs on Linux, macOS and Windows.
 
 Tracking problems differ a lot: the animals, the arena, the lighting, the camera, the questions you ask. SwisTrack therefore is a set of building blocks: inputs, background subtraction, detectors (blobs, markers, deep learning), trackers, identity recovery, multi-camera 3D, outputs and evaluation tools. A coding agent (such as Claude Code, Codex or Gemini CLI) can install it, combine and tune the blocks for your data, measure how well it works, and write new blocks when needed.
@@ -21,12 +25,6 @@ Tracking problems differ a lot: the animals, the arena, the lighting, the camera
 4. **Share what you built.** If the agent solved a problem that others may have too, ask it to make a pull request to this repository, or to create your own branch or fork:
 
    > This works well. Make a pull request with the new component, a short description of the problem it solves and the benchmark results.
-
-## Overview video
-
-[![SwisTrack overview video](Doc/media/swistrack-overview.jpg)](Doc/media/swistrack-overview.mp4)
-
-A 6-minute overview of what SwisTrack does, how accurate it is on public benchmarks, and of how a coding agent sets it up for your data ([video](Doc/media/swistrack-overview.mp4), [subtitles](Doc/media/swistrack-overview.srt)).
 
 ## Examples and performance
 
@@ -233,6 +231,10 @@ Work on a branch, in small commits with clear messages. Run the tests. Open a pu
 SwisTrack was originally developed by Nikolaus Correll at EPFL in 2004 and adapted by Thomas Lochmatter in 2006. It was hosted on [SourceForge](https://sourceforge.net/projects/swistrack/) until 2016; the full SVN history is preserved in this repository. In 2022, Thomas Lochmatter ported it to OpenCV 4 in [d28b/swistrack](https://github.com/d28b/swistrack), which this repository is forked from. This fork adds a CMake build, continuous integration for Linux, macOS and Windows, modern multi-object tracking, deep learning detection, identity recovery and multi-camera 3D tracking.
 
 Older documentation: [Wiki](https://github.com/d28b/swistrack/wiki) (SwisTrack 4.2), [SwisTrack Wikibook](https://en.wikibooks.org/wiki/SwisTrack) (original, partly outdated). The legacy Makefiles (`make`, `make osxbundle`) and the Visual Studio solution in `Code/MSVisualStudio` are still included.
+
+## Citation
+
+N. Correll, [From general-purpose software to laboratory-specific methods: coding-agent-assisted animal tracking](https://arxiv.org/abs/2612.21387), arXiv:2612.21387, 2026.
 
 ## License
 
