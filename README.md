@@ -26,7 +26,7 @@ Tracking problems differ a lot: the animals, the arena, the lighting, the camera
 
 [![SwisTrack overview video](Doc/media/swistrack-overview.jpg)](Doc/media/swistrack-overview.mp4)
 
-A 4-minute overview of what SwisTrack does, and of how a coding agent sets it up for your data ([video](Doc/media/swistrack-overview.mp4), [subtitles](Doc/media/swistrack-overview.srt)).
+A 6-minute overview of what SwisTrack does, how accurate it is on public benchmarks, and of how a coding agent sets it up for your data ([video](Doc/media/swistrack-overview.mp4), [subtitles](Doc/media/swistrack-overview.srt)).
 
 ## Examples and performance
 
