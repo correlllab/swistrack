@@ -8,30 +8,30 @@ video.
 Here is what it can do.
 
 3
-00:00:09,735 --> 00:00:15,739
+00:00:09,733 --> 00:00:15,738
 It follows ten cockroaches in an arena, and keeps each one's identity, even when they
 huddle together.
 
 4
-00:00:15,909 --> 00:00:18,264
+00:00:15,908 --> 00:00:18,263
 It tracks thirty objects in a crowded scene.
 
 5
-00:00:18,434 --> 00:00:21,113
+00:00:18,433 --> 00:00:21,112
 It reads printed markers to follow robots.
 
 6
-00:00:21,283 --> 00:00:26,494
+00:00:21,282 --> 00:00:26,493
 And with a neural network detector, it tracks people walking through an ordinary
 street scene.
 
 7
-00:00:27,744 --> 00:00:38,349
+00:00:27,733 --> 00:00:38,338
 SwisTrack works as a pipeline of components: a camera or video input, background
 subtraction, thresholding, blob detection, calibration, tracking and output.
 
 8
-00:00:38,519 --> 00:00:42,683
+00:00:38,508 --> 00:00:42,672
 Assemble it in the graphical editor, or run it headless from the command line.
 
 9
@@ -54,132 +54,208 @@ Told that there are ten animals, it keeps exactly ten tracks, covering 99.9 perc
 positions.
 
 13
-00:01:11,895 --> 00:01:14,718
+00:01:11,900 --> 00:01:14,723
 When animals touch, their blobs merge into one.
 
 14
-00:01:14,888 --> 00:01:25,340
+00:01:14,893 --> 00:01:25,345
 SwisTrack learns the size and shape of a single animal, and splits merged blobs with a
 shape-constrained Gaussian mixture, so two cockroaches become two detections
 again.
 
 15
-00:01:26,590 --> 00:01:28,288
+00:01:26,600 --> 00:01:28,298
 For robots, print a marker.
 
 16
-00:01:28,458 --> 00:01:36,916
+00:01:28,468 --> 00:01:36,926
 SwisTrack reads AprilTag and ArUco codes, and uses the marker number as the track
 ID, so robots never swap identities.
 
 17
-00:01:38,166 --> 00:01:42,094
+00:01:38,167 --> 00:01:42,095
 When background subtraction is not enough, plug in a neural network.
 
 18
-00:01:42,264 --> 00:01:46,115
+00:01:42,265 --> 00:01:46,116
 SwisTrack runs YOLO-family detectors exported to ONNX.
 
 19
-00:01:46,285 --> 00:01:53,273
+00:01:46,286 --> 00:01:53,274
 Here, a small, permissively licensed YOLOX model tracks pedestrians on an ordinary
 laptop CPU.
 
 20
-00:01:54,523 --> 00:02:05,656
+00:01:54,533 --> 00:02:05,667
 Tracking claims are cheap, so SwisTrack now comes with a benchmark: synthetic
 videos with exact ground truth, scored with the standard MOTA, IDF1 and HOTA
 metrics.
 
 21
-00:02:05,826 --> 00:02:13,504
+00:02:05,837 --> 00:02:13,515
 Across five scenarios, identity accuracy rose from between 0.46 and 0.76 to above 0.9.
 
 22
-00:02:14,754 --> 00:02:16,558
-Here is the surprising part.
+00:02:14,767 --> 00:02:18,393
+Real animals are harder. These eighty zebrafish look alike.
 
 23
-00:02:16,728 --> 00:02:19,606
-Until recently, SwisTrack did not even build.
+00:02:18,563 --> 00:02:27,177
+Following motion alone, the tracker confuses fish when they cross. After fifty seconds,
+39 of the 80 carry the wrong identity.
 
 24
-00:02:19,776 --> 00:02:27,270
+00:02:27,347 --> 00:02:36,612
+So SwisTrack now learns what each fish looks like, from the video itself, without manual
+labels. The approach comes from idtracker.ai.
+
+25
+00:02:36,782 --> 00:02:41,536
+With it, only four are wrong, on a clip that was never used during development.
+
+26
+00:02:42,800 --> 00:02:52,111
+SwisTrack was tested on 29 videos of the public idtracker.ai benchmark: up to one
+hundred flies, mice or zebrafish.
+
+27
+00:02:52,281 --> 00:03:01,232
+With identity learning, the median accuracy is 99.9 percent for flies and zebrafish, and
+99.1 percent for mice.
+
+28
+00:03:01,402 --> 00:03:07,784
+idtracker.ai, scored on the full videos, is still more accurate on every zebrafish video.
+
+29
+00:03:07,954 --> 00:03:15,008
+On unseen segments, with the code frozen, 25 of the 29 videos still reached 99
+percent.
+
+30
+00:03:15,178 --> 00:03:20,558
+But on two fly videos, learning made identities worse, and the built-in check did not
+notice.
+
+31
+00:03:21,800 --> 00:03:24,914
+Add a second camera, and SwisTrack tracks in 3D.
+
+32
+00:03:25,084 --> 00:03:35,549
+On three zebrafish videos of the 3D-ZeF benchmark, with settings tuned on them, it
+beat idtracker.ai on two, and came within half a point on the third.
+
+33
+00:03:35,719 --> 00:03:45,506
+Live tracking took three to four seconds per video on a laptop. idtracker.ai took over
+half an hour there, but it is designed for a CUDA graphics card.
+
+34
+00:03:46,767 --> 00:03:48,571
+Here is the surprising part.
+
+35
+00:03:48,741 --> 00:03:51,618
+Until recently, SwisTrack did not even build.
+
+36
+00:03:51,788 --> 00:03:59,283
 Nikolaus Correll created it at EPFL in 2004, and Thomas Lochmatter adapted it in
 2006.
 
-25
-00:02:27,440 --> 00:02:34,168
+37
+00:03:59,453 --> 00:04:06,180
 Like many research tools, it worked beautifully, until compilers, libraries and operating
 systems moved on.
 
-26
-00:02:34,338 --> 00:02:39,174
+38
+00:04:06,350 --> 00:04:11,187
 Reviving it would normally cost an engineer weeks, so tools like this just sit there.
 
-27
-00:02:40,424 --> 00:02:42,176
+39
+00:04:12,433 --> 00:04:14,186
 A coding agent brought it back.
 
-28
-00:02:42,346 --> 00:02:58,593
+40
+00:04:14,355 --> 00:04:30,602
 It moved the project and its full history from SourceForge to GitHub, replaced the
 build with CMake, updated the code for OpenCV 5 and wxWidgets 3.3, and set up
 continuous integration on Windows, macOS and Linux.
 
-29
-00:02:58,763 --> 00:03:06,304
-Then it built everything you just saw: the new tracker, blob splitting, the marker and
-neural network detectors, and the benchmark.
+41
+00:04:30,772 --> 00:04:39,032
+Then it built everything you just saw: the new tracker, blob splitting, the detectors,
+identity learning, 3D tracking and the benchmarks.
 
-30
-00:03:07,554 --> 00:03:08,703
+42
+00:04:40,267 --> 00:04:48,012
+It keeps improving the same way. When SwisTrack did poorly on this herd of deer, the
+researcher asked the agent to help improve it.
+
+43
+00:04:48,182 --> 00:04:55,665
+New settings barely helped. Then the agent found the cause: the camera was moving,
+and a rival tracker compensated for that.
+
+44
+00:04:55,835 --> 00:05:03,502
+It added camera-motion compensation, with unit tests, and the tracking score rose
+from 0.33 to 0.39.
+
+45
+00:05:03,672 --> 00:05:09,528
+Across the whole benchmark it made almost no difference, so it stays an option, for
+moving cameras.
+
+46
+00:05:10,767 --> 00:05:11,916
 Here is the point.
 
-31
-00:03:08,873 --> 00:03:11,530
+47
+00:05:12,086 --> 00:05:14,743
 The same agent can do this on your computer.
 
-32
-00:03:11,700 --> 00:03:17,552
+48
+00:05:14,913 --> 00:05:20,764
 Describe your problem: say, overhead video of twelve zebrafish that keep bumping
 into each other.
 
-33
-00:03:17,722 --> 00:03:26,067
+49
+00:05:20,934 --> 00:05:29,279
 The agent installs the dependencies for your operating system, builds SwisTrack, looks
 at your footage, assembles a pipeline and tunes it.
 
-34
-00:03:26,237 --> 00:03:31,195
+50
+00:05:29,449 --> 00:05:34,408
 Label a few frames, and it scores the result against your labels instead of guessing.
 
-35
-00:03:31,365 --> 00:03:35,428
+51
+00:05:34,578 --> 00:05:38,641
 And if no component fits your problem, it writes a new one, with tests.
 
-36
-00:03:36,678 --> 00:03:38,129
+52
+00:05:39,900 --> 00:05:41,350
 Why does this work now?
 
-37
-00:03:38,299 --> 00:03:47,876
+53
+00:05:41,520 --> 00:05:51,097
 The hard parts of research software, like build systems, drifting dependencies, glue
 code and parameter tuning, are exactly what coding agents are good at.
 
-38
-00:03:48,046 --> 00:03:49,929
+54
+00:05:51,267 --> 00:05:53,150
 You stay in charge of the question.
 
-39
-00:03:50,099 --> 00:03:57,905
+55
+00:05:53,320 --> 00:06:01,127
 The agent handles the plumbing, and shows its evidence: tests, metrics, and videos
 like this one, which the same agent produced.
 
-40
-00:03:59,155 --> 00:04:01,304
+56
+00:06:02,367 --> 00:06:04,515
 SwisTrack is free and open source.
 
-41
-00:04:01,474 --> 00:04:04,553
+57
+00:06:04,685 --> 00:06:07,765
 Find it at github.com/correlllab/swistrack.
