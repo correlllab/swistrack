@@ -111,6 +111,15 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
+On Intel Macs, Homebrew compiles these dependencies from source, which takes hours. Install them prebuilt from [conda-forge](https://conda-forge.org) instead, for example with [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html), and point CMake to them:
+
+```sh
+micromamba create -n swistrack -c conda-forge cmake opencv wxwidgets
+micromamba activate swistrack
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$CONDA_PREFIX
+cmake --build build -j
+```
+
 **Windows**: Visual Studio 2022 (with "Desktop development with C++") and [vcpkg](https://vcpkg.io). The dependencies are declared in `vcpkg.json` and built during the first configuration (this takes a while):
 
 ```bat
