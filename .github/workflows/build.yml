@@ -43,12 +43,27 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, macos-15-intel]
+    # A login shell activates the conda environment on the Intel runner
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+      - name: Install dependencies (Homebrew)
+        if: runner.arch == 'ARM64'
         run: brew install opencv wxwidgets ninja
+      # Homebrew no longer has bottles for Intel Macs: it compiled about 80 formulae from source for hours,
+      # then failed or hit the six-hour limit. conda-forge still provides the dependencies prebuilt for Intel Macs.
+      - name: Install dependencies (conda-forge)
+        if: runner.arch == 'X64'
+        uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: swistrack
+          create-args: opencv wxwidgets ninja cmake
+          init-shell: bash
+          cache-environment: true
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/dist
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/dist ${CONDA_PREFIX:+-DCMAKE_PREFIX_PATH=$CONDA_PREFIX}
       - name: Build
         run: cmake --build build
       - name: Test
