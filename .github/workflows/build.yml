@@ -62,8 +62,14 @@ jobs:
           create-args: opencv wxwidgets ninja cmake
           init-shell: bash
           cache-environment: true
+      # With conda-forge, the executables link the environment's libc++, so they need its lib folder as rpath
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/dist ${CONDA_PREFIX:+-DCMAKE_PREFIX_PATH=$CONDA_PREFIX}
+        run: |
+          EXTRA=()
+          if [ -n "$CONDA_PREFIX" ]; then
+            EXTRA=(-DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_BUILD_RPATH="$CONDA_PREFIX/lib" -DCMAKE_INSTALL_RPATH="$CONDA_PREFIX/lib")
+          fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/dist "${EXTRA[@]}"
       - name: Build
         run: cmake --build build
       - name: Test
